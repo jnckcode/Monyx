@@ -35,6 +35,8 @@ function sendMessage(chatId, token, message) {
     const options = {
       hostname: 'api.telegram.org',
       port: 443,
+      family: 4,
+      timeout: 10000,
       path: `/bot${token}/sendMessage`,
       method: 'POST',
       headers: {
@@ -60,6 +62,9 @@ function sendMessage(chatId, token, message) {
       });
     });
 
+    req.on('timeout', () => {
+      req.destroy(new Error('Telegram API request timed out (10s).'));
+    });
     req.on('error', reject);
     req.write(postData);
     req.end();
@@ -97,7 +102,8 @@ async function sendNotification(message) {
     await sendMessage(config.chatId, config.token, message);
     console.log('[Telegram] Notification sent successfully.');
   } catch (err) {
-    console.error('[Telegram] Failed to send:', err.message);
+    const detail = err.message || (Array.isArray(err.errors) ? err.errors.map(e => e.code || e.message).join(', ') : err.code || String(err));
+    console.error('[Telegram] Failed to send:', detail);
   }
 }
 
