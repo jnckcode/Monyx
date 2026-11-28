@@ -1,9 +1,9 @@
 /**
  * @file: app.js
- * @description: Logika frontend SPA — auth, polling metrik, chart rendering, service control, log viewer, cron CRUD
+ * @description: Logika frontend SPA — auth, polling metrik, process list, chart rendering, service control, log viewer, cron CRUD, file manager
  * @dependencies: Chart.js (CDN), Lucide Icons (CDN)
  * @state: Stable
- * @last_updated: 2026-07-06 v0.2.0
+ * @last_updated: 2026-11-28 v1.0.0
  */
 
 /* ==========================================
@@ -22,7 +22,8 @@ const APP = {
     ram: [],
     disk: []
   },
-  maxChartPoints: 60 // 5 menit data
+  maxChartPoints: 60, // 5 menit data
+  lastLogs: []
 };
 
 /* ==========================================
@@ -91,6 +92,15 @@ function showToast(message, type = 'info') {
  */
 function getProgressClass(percent) {
   if (percent >= 90) return 'danger';
+  if (percent >= 70) return 'warning';
+  return 'safe';
+}
+
+/**
+ * Tentukan status card ('safe' | 'warning' | 'critical') berdasarkan persentase.
+ */
+function getCardStatus(percent) {
+  if (percent >= 90) return 'critical';
   if (percent >= 70) return 'warning';
   return 'safe';
 }
@@ -164,6 +174,7 @@ function showDashboard() {
 
   // Load initial data
   fetchMetrics();
+  fetchProcesses();
   fetchServices();
   fetchCronJobs();
   loadTelegramSettings();
@@ -176,7 +187,10 @@ function showDashboard() {
 
 function startPolling() {
   stopPolling();
-  APP.pollInterval = setInterval(fetchMetrics, APP.pollRate);
+  APP.pollInterval = setInterval(() => {
+    fetchMetrics();
+    fetchProcesses();
+  }, APP.pollRate);
 }
 
 function stopPolling() {
@@ -201,11 +215,13 @@ function updateMetricsUI(data) {
   // CPU Temperature
   const temp = data.cpu.temp;
   document.getElementById('cpuTempValue').textContent = temp.toFixed(1);
-  document.getElementById('cpuTempSource').textContent = `Source: ${data.cpu.source}`;
+  document.getElementById('cpuTempSource').textContent = `${data.cpu.source} · ${getCardStatus(Math.min(temp, 100))}`;
   const tempPercent = Math.min((temp / 100) * 100, 100);
   const tempBar = document.getElementById('cpuTempBar');
   tempBar.style.width = tempPercent + '%';
   tempBar.className = `progress-fill ${getProgressClass(tempPercent)}`;
+  const cardTemp = document.getElementById('cardTemp');
+  if (cardTemp) cardTemp.dataset.status = getCardStatus(tempPercent);
 
   // CPU Usage
   const cpuPct = data.cpuUsage ? data.cpuUsage.totalPercent : 0;
@@ -219,6 +235,8 @@ function updateMetricsUI(data) {
     }
     const cpuModel = document.getElementById('cpuModelDetail');
     if (cpuModel && data.cpuUsage) cpuModel.textContent = data.cpuUsage.model;
+    const cardCpu = document.getElementById('cardCpu');
+    if (cardCpu) cardCpu.dataset.status = getCardStatus(cpuPct);
   }
 
   // RAM
@@ -229,6 +247,8 @@ function updateMetricsUI(data) {
   const ramBar = document.getElementById('ramBar');
   ramBar.style.width = ramPct + '%';
   ramBar.className = `progress-fill ${getProgressClass(ramPct)}`;
+  const cardRam = document.getElementById('cardRam');
+  if (cardRam) cardRam.dataset.status = getCardStatus(ramPct);
 
   // Disk (use root partition)
   const rootDisk = data.disk.root || data.disk;
@@ -239,6 +259,19 @@ function updateMetricsUI(data) {
   const diskBar = document.getElementById('diskBar');
   diskBar.style.width = diskPct + '%';
   diskBar.className = `progress-fill ${getProgressClass(diskPct)}`;
+  const cardDisk = document.getElementById('cardDisk');
+  if (cardDisk) cardDisk.dataset.status = getCardStatus(diskPct);
+
+  // Overall Server Health
+  const maxMetric = Math.max(tempPercent, cpuPct, ramPct, diskPct);
+  const healthState = maxMetric >= 90 ? 'critical' : maxMetric >= 70 ? 'warning' : 'healthy';
+  const healthLabel = healthState === 'critical' ? 'Critical' : healthState === 'warning' ? 'Warning' : 'Healthy';
+  const topDot = document.getElementById('serverHealthDot');
+  const headerDot = document.getElementById('healthDot');
+  const healthWord = document.getElementById('healthWord');
+  if (topDot) topDot.className = `status-dot ${healthState}`;
+  if (headerDot) headerDot.className = `status-dot ${healthState}`;
+  if (healthWord) healthWord.textContent = healthLabel;
 
   // Render additional partitions if present
   const partListEl = document.getElementById('partitionsList');
@@ -250,7 +283,7 @@ function updateMetricsUI(data) {
           <span class="part-mount">${escapeHtml(p.mountpoint)}</span>
           <span class="part-type tag-${p.type}">${p.type}</span>
           <span class="part-usage">${p.used}/${p.total} (${p.percent}%)</span>
-          <div class="progress-bar" style="flex:1;min-width:60px">
+          <div class="progress-bar" style="flex:1;min-width:60px;margin-top:0">
             <div class="progress-fill ${getProgressClass(p.percent)}" style="width:${p.percent}%"></div>
           </div>
         </div>
@@ -263,12 +296,13 @@ function updateMetricsUI(data) {
     if (partContainer) partContainer.style.display = 'none';
   }
 
-  // Network — render all interfaces
+  // Network — summary + all interfaces
   const primaryIface = data.network.interfaces.find(i => i.status === 'up' && i.type !== 'docker' && i.type !== 'veth') || data.network.interfaces[0];
   if (primaryIface) {
-    document.getElementById('netRxValue').textContent = `↓ ${formatBytesShort(primaryIface.rx_bytes_sec)}`;
-    document.getElementById('netTxValue').textContent = `↑ ${formatBytesShort(primaryIface.tx_bytes_sec)}`;
-    document.getElementById('netInterface').textContent = `${primaryIface.name} (${primaryIface.ip || 'No IP'})`;
+    const rxEl = document.getElementById('netRxSummary');
+    const txEl = document.getElementById('netTxSummary');
+    if (rxEl) rxEl.textContent = `↓ ${formatBytesShort(primaryIface.rx_bytes_sec)}`;
+    if (txEl) txEl.textContent = `↑ ${formatBytesShort(primaryIface.tx_bytes_sec)}`;
   }
 
   // Render all network interfaces
@@ -280,25 +314,24 @@ function updateMetricsUI(data) {
     if (filterPhys) {
       interfacesToRender = interfacesToRender.filter(iface => {
         const name = iface.name.toLowerCase();
-        return !name.startsWith('veth') && 
-               !name.startsWith('br-') && 
-               !name.startsWith('docker') && 
-               name !== 'lo';
+        return !name.startsWith('veth') &&
+          !name.startsWith('br-') &&
+          !name.startsWith('docker') &&
+          name !== 'lo';
       });
     }
 
     netListEl.innerHTML = interfacesToRender.map(iface => `
-      <div class="net-iface-item">
-        <div class="net-iface-info">
-          <span class="service-badge ${iface.status === 'up' ? 'active' : 'inactive'}"></span>
-          <div>
-            <div class="service-name">${escapeHtml(iface.name)} <span class="net-type-tag">${iface.type}</span></div>
-            <div class="service-status">${iface.ip || 'No IP'} ${iface.mac ? '• ' + iface.mac : ''}</div>
-          </div>
+      <div class="net-item">
+        <div class="net-info">
+          <span class="status-dot ${iface.status === 'up' ? 'healthy' : 'critical'}"></span>
+          <span class="net-name">${escapeHtml(iface.name)}</span>
+          <span class="net-type-tag">${escapeHtml(iface.type)}</span>
+          <span class="net-ip">${escapeHtml(iface.ip || 'No IP')}</span>
         </div>
-        <div style="text-align:right;font-size:0.75rem;font-family:'JetBrains Mono',monospace">
-          <div style="color:var(--accent-green)">↓ ${formatBytesShort(iface.rx_bytes_sec)}</div>
-          <div style="color:var(--accent-cyan)">↑ ${formatBytesShort(iface.tx_bytes_sec)}</div>
+        <div class="net-rates">
+          <span class="rx">↓ ${formatBytesShort(iface.rx_bytes_sec)}</span>
+          <span class="tx" style="margin-left:12px">↑ ${formatBytesShort(iface.tx_bytes_sec)}</span>
         </div>
       </div>
     `).join('');
@@ -321,6 +354,42 @@ function updateMetricsUI(data) {
 
   // Update chart
   updateChart(temp, cpuPct, ramPct, diskPct);
+}
+
+/* ==========================================
+   SEGMENT: PROCESS LIST
+   ========================================== */
+
+async function fetchProcesses() {
+  try {
+    const res = await apiFetch('/api/processes?sort=cpu&limit=10');
+    const data = await res.json();
+    renderProcesses(data.processes || []);
+  } catch (err) {
+    console.error('[Processes] Fetch error:', err.message);
+  }
+}
+
+function renderProcesses(processes) {
+  const tbody = document.getElementById('processTableBody');
+  const countEl = document.getElementById('processCount');
+  if (!tbody) return;
+
+  if (countEl) countEl.textContent = `Showing ${processes.length}`;
+
+  if (processes.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No process data available.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = processes.map(p => `
+    <tr>
+      <td>${p.pid}</td>
+      <td class="process-name" title="${escapeHtml(p.command)}">${escapeHtml(p.command)}</td>
+      <td class="right">${Number(p.cpu).toFixed(1)}%</td>
+      <td class="right">${Number(p.mem).toFixed(1)}%</td>
+    </tr>
+  `).join('');
 }
 
 /* ==========================================
@@ -388,34 +457,34 @@ function initChart() {
       plugins: {
         legend: {
           labels: {
-            color: '#94a3b8',
+            color: '#a1a1aa',
             font: { family: 'Inter', size: 11 },
             usePointStyle: true,
             pointStyle: 'circle'
           }
         },
         tooltip: {
-          backgroundColor: 'rgba(17, 24, 39, 0.95)',
-          titleColor: '#e2e8f0',
-          bodyColor: '#94a3b8',
-          borderColor: 'rgba(99, 102, 241, 0.2)',
+          backgroundColor: '#18181b',
+          titleColor: '#fafafa',
+          bodyColor: '#a1a1aa',
+          borderColor: '#27272a',
           borderWidth: 1,
-          cornerRadius: 8,
+          cornerRadius: 6,
           padding: 10
         }
       },
       scales: {
         x: {
           display: true,
-          ticks: { color: '#64748b', font: { size: 10 }, maxTicksLimit: 10 },
+          ticks: { color: '#71717a', font: { size: 10, family: 'JetBrains Mono' }, maxTicksLimit: 10 },
           grid: { color: 'rgba(255,255,255,0.03)' }
         },
         y: {
           display: true,
           min: 0,
           max: 100,
-          ticks: { color: '#64748b', font: { size: 10 }, stepSize: 25 },
-          grid: { color: 'rgba(255,255,255,0.05)' }
+          ticks: { color: '#71717a', font: { size: 10, family: 'JetBrains Mono' }, stepSize: 25 },
+          grid: { color: 'rgba(255,255,255,0.04)' }
         }
       }
     }
@@ -453,7 +522,7 @@ async function fetchServices() {
     const res = await apiFetch('/api/services');
     const data = await res.json();
     renderServices(data.services);
-    
+
     if (data.whitelist) {
       populateLogServiceDropdown(data.whitelist);
     }
@@ -469,7 +538,7 @@ function populateLogServiceDropdown(whitelist) {
   const currentValue = dropdown.value;
   dropdown.innerHTML = '<option value="">System Log</option>' +
     whitelist.map(svc => `<option value="${svc}">${escapeHtml(svc)}</option>`).join('');
-  
+
   // Restore previous selected value if still in the whitelist
   if (whitelist.includes(currentValue)) {
     dropdown.value = currentValue;
@@ -529,24 +598,38 @@ async function fetchLogs() {
     const res = await apiFetch(`/api/logs?service=${service}&lines=${lines}`);
     const data = await res.json();
 
-    if (data.logs && data.logs.length > 0) {
-      output.innerHTML = data.logs
-        .map(line => `<div class="log-line">${escapeHtml(line)}</div>`)
-        .join('');
-      // Auto-scroll to bottom
-      output.scrollTop = output.scrollHeight;
-    } else {
-      output.innerHTML = '<span style="color:var(--text-muted)">No logs found.</span>';
-    }
+    APP.lastLogs = data.logs || [];
+    renderLogs();
   } catch (err) {
-    output.innerHTML = `<span style="color:var(--accent-red)">Error: ${err.message}</span>`;
+    output.innerHTML = `<span style="color:var(--red)">Error: ${escapeHtml(err.message)}</span>`;
   }
 }
 
-function escapeHtml(str) {
-  const div = document.createElement('div');
-  div.textContent = str;
-  return div.innerHTML;
+function renderLogs() {
+  const output = document.getElementById('logOutput');
+  const query = (document.getElementById('logSearch')?.value || '').trim().toLowerCase();
+  if (!output) return;
+
+  const filtered = query
+    ? APP.lastLogs.filter(line => line.toLowerCase().includes(query))
+    : APP.lastLogs;
+
+  if (filtered.length > 0) {
+    output.innerHTML = filtered
+      .map((line, idx) => {
+        const lower = line.toLowerCase();
+        const cls = (lower.includes('error') || lower.includes('fail') || lower.includes('crit'))
+          ? 'error'
+          : (lower.includes('warn'))
+            ? 'warn'
+            : '';
+        return `<div class="log-line ${cls}"><span class="log-line-num">${idx + 1}</span><span>${escapeHtml(line)}</span></div>`;
+      })
+      .join('');
+    output.scrollTop = output.scrollHeight;
+  } else {
+    output.innerHTML = '<span style="color:var(--text-muted)">No matching logs found.</span>';
+  }
 }
 
 /* ==========================================
@@ -641,7 +724,7 @@ async function loadTelegramSettings() {
     document.getElementById('telegramToken').placeholder = data.configured
       ? '***configured*** (leave empty to keep)'
       : 'e.g. 123456:ABC-DEF...';
-  } catch (_) {}
+  } catch (_) { }
 }
 
 async function saveTelegramSettings() {
@@ -681,8 +764,8 @@ async function saveTelegramSettings() {
    ========================================== */
 
 function switchTab(tabName) {
-  // Update tab buttons
-  document.querySelectorAll('.nav-tab').forEach(btn => {
+  // Update sidebar nav buttons
+  document.querySelectorAll('.nav-item').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
 
@@ -710,9 +793,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     login(username, password);
   });
 
-  // Tab navigation
-  document.getElementById('navTabs').addEventListener('click', (e) => {
-    const tab = e.target.closest('.nav-tab');
+  // Sidebar navigation
+  document.getElementById('sidebarNav').addEventListener('click', (e) => {
+    const tab = e.target.closest('.nav-item');
     if (tab) switchTab(tab.dataset.tab);
   });
 
@@ -722,11 +805,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Refresh
   document.getElementById('refreshBtn').addEventListener('click', () => {
     fetchMetrics();
-    showToast('Refreshed!', 'info');
+    fetchProcesses();
+    showToast('Refreshed', 'info');
   });
 
-  // Fetch logs
+  // Fetch logs & live search filter
   document.getElementById('fetchLogsBtn').addEventListener('click', fetchLogs);
+  document.getElementById('logSearch')?.addEventListener('input', renderLogs);
 
   // Add cron
   document.getElementById('addCronBtn').addEventListener('click', addCronJob);
@@ -807,7 +892,7 @@ async function fetchModuleStatus() {
     if (toggle) toggle.checked = fm;
 
     // Show/hide Files tab
-    const filesTab = document.getElementById('navTabFiles');
+    const filesTab = document.getElementById('navItemFiles');
     if (filesTab) filesTab.style.display = fm ? '' : 'none';
 
     // Re-init Lucide icons for the newly visible tab
@@ -931,13 +1016,14 @@ function renderFiles(files, currentPath) {
       const parent = APP.currentFilePath.split('/').slice(0, -1).join('/') || '/mnt';
       parentRow = `
         <tr class="file-row" data-path="${escapeHtml(parent)}" data-type="directory" data-name="..">
-          <td><span class="file-name is-dir">📁 ..</span></td>
+          <td><span class="file-name is-dir"><i data-lucide="corner-left-up" class="file-icon"></i> ..</span></td>
           <td class="file-size">—</td>
           <td class="file-date">—</td>
           <td></td>
         </tr>`;
     }
-    tbody.innerHTML = parentRow + `<tr><td colspan="4" style="text-align:center;padding:2rem;color:var(--text-muted)">Empty directory</td></tr>`;
+    tbody.innerHTML = parentRow + `<tr><td colspan="4" class="empty-state">Empty directory</td></tr>`;
+    if (window.lucide) lucide.createIcons();
     return;
   }
 
@@ -946,7 +1032,7 @@ function renderFiles(files, currentPath) {
     const parent = APP.currentFilePath.split('/').slice(0, -1).join('/') || '/mnt';
     rows += `
       <tr class="file-row" data-path="${escapeHtml(parent)}" data-type="directory" data-name="..">
-        <td><span class="file-name is-dir">📁 ..</span></td>
+        <td><span class="file-name is-dir"><i data-lucide="corner-left-up" class="file-icon"></i> ..</span></td>
         <td class="file-size">—</td>
         <td class="file-date">—</td>
         <td></td>
@@ -956,45 +1042,46 @@ function renderFiles(files, currentPath) {
   for (const f of files) {
     const fullPath = APP.currentFilePath + '/' + f.name;
     const isDir = f.type === 'directory';
-    const icon = isDir ? '📁' : getFileIcon(f.name);
+    const iconName = isDir ? 'folder' : getFileIcon(f.name);
 
     rows += `
       <tr class="file-row" data-path="${escapeHtml(fullPath)}" data-type="${isDir ? 'directory' : 'file'}" data-name="${escapeHtml(f.name)}">
         <td>
           <span class="file-name ${isDir ? 'is-dir' : ''}">
-            ${icon} ${escapeHtml(f.name)}
+            <i data-lucide="${iconName}" class="file-icon"></i> ${escapeHtml(f.name)}
           </span>
         </td>
         <td class="file-size">${isDir ? '—' : formatFileSize(f.size)}</td>
         <td class="file-date">${formatFileDate(f.modified)}</td>
         <td>
           <div class="file-actions">
-            ${!isDir ? `<button onclick="event.stopPropagation(); downloadFile('${escapeHtml(fullPath)}')" title="Download">↓</button>` : ''}
-            ${!isDir ? `<button onclick="event.stopPropagation(); previewFile('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Preview">👁️</button>` : ''}
-            <button onclick="event.stopPropagation(); renameFilePrompt('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Rename">✏️</button>
-            <button class="btn-delete" onclick="event.stopPropagation(); deleteFileConfirm('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Delete">✕</button>
+            ${!isDir ? `<button onclick="event.stopPropagation(); downloadFile('${escapeHtml(fullPath)}')" title="Download" aria-label="Download"><i data-lucide="download" style="width:12px;height:12px"></i></button>` : ''}
+            ${!isDir ? `<button onclick="event.stopPropagation(); previewFile('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Preview" aria-label="Preview"><i data-lucide="eye" style="width:12px;height:12px"></i></button>` : ''}
+            <button onclick="event.stopPropagation(); renameFilePrompt('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Rename" aria-label="Rename"><i data-lucide="pencil" style="width:12px;height:12px"></i></button>
+            <button class="btn-delete" onclick="event.stopPropagation(); deleteFileConfirm('${escapeHtml(fullPath)}', '${escapeHtml(f.name)}')" title="Delete" aria-label="Delete"><i data-lucide="trash-2" style="width:12px;height:12px"></i></button>
           </div>
         </td>
       </tr>`;
   }
 
   tbody.innerHTML = rows;
+  if (window.lucide) lucide.createIcons();
 }
 
 function getFileIcon(name) {
   const ext = name.split('.').pop().toLowerCase();
   const icons = {
-    pdf: '📄', doc: '📝', docx: '📝', txt: '📝', md: '📝',
-    jpg: '🖼️', jpeg: '🖼️', png: '🖼️', gif: '🖼️', svg: '🖼️', webp: '🖼️',
-    mp4: '🎬', mkv: '🎬', avi: '🎬', mov: '🎬',
-    mp3: '🎵', wav: '🎵', flac: '🎵',
-    zip: '📦', tar: '📦', gz: '📦', rar: '📦', '7z': '📦',
-    js: '⚙️', py: '⚙️', sh: '⚙️', json: '⚙️', yml: '⚙️', yaml: '⚙️',
-    sql: '🗃️', db: '🗃️', sqlite: '🗃️',
-    html: '🌐', css: '🌐', xml: '🌐',
-    iso: '💿', img: '💿'
+    pdf: 'file-text', doc: 'file-text', docx: 'file-text', txt: 'file-text', md: 'file-text',
+    jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', svg: 'image', webp: 'image',
+    mp4: 'film', mkv: 'film', avi: 'film', mov: 'film',
+    mp3: 'music', wav: 'music', flac: 'music',
+    zip: 'archive', tar: 'archive', gz: 'archive', rar: 'archive', '7z': 'archive',
+    js: 'file-code', py: 'file-code', sh: 'file-code', json: 'file-code', yml: 'file-code', yaml: 'file-code',
+    sql: 'database', db: 'database', sqlite: 'database',
+    html: 'globe', css: 'globe', xml: 'globe',
+    iso: 'disc', img: 'disc'
   };
-  return icons[ext] || '📄';
+  return icons[ext] || 'file';
 }
 
 function navigateToDir(dirPath) {
@@ -1157,7 +1244,7 @@ async function previewFile(filePath, name) {
 
       body.innerHTML = `<img src="${blobUrl}" class="preview-image" alt="${escapeHtml(name)}">`;
       body.dataset.blobUrl = blobUrl;
-    } 
+    }
     else if (['mp4', 'webm', 'mkv', 'ogg'].includes(ext)) {
       const authenticatedUrl = `${previewUrl}&token=${encodeURIComponent(APP.token)}`;
       body.innerHTML = `

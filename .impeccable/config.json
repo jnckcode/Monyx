@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-11-28T12:27:07.177Z",
+        "reason": "user confirmed: approved in monyx-redesign-plan.md"
+      }
+    ]
+  }
+}

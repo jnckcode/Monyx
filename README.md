@@ -89,26 +89,25 @@ Akses dashboard melalui browser di alamat `http://localhost:3000`.
 
 ---
 
-## 💾 Pemasangan di Server Armbian Linux (Sebagai Systemd Service)
+## 💾 Pemasangan, Update & Penghapusan di Server Armbian Linux (`deploy.sh`)
 
-Proyek ini dilengkapi dengan skrip instalasi untuk memasang Monyx sebagai layanan latar belakang (*background systemd service*) agar otomatis berjalan saat server pertama kali dihidupkan (*boot*).
+Proyek ini dilengkapi skrip interaktif terpadu (`deploy.sh`) untuk melakukan instalasi sebagai *systemd service*, update langsung dari GitHub (tanpa menghapus database & `.env`), cek status, serta uninstall.
 
-### Langkah Pemasangan:
+### Menjalankan Deployment Manager:
 ```bash
-# Berikan izin eksekusi skrip installer
-chmod +x install.sh
+# Berikan izin eksekusi skrip
+chmod +x deploy.sh
 
-# Jalankan skrip installer (memerlukan hak akses sudo)
-sudo ./install.sh
+# Jalankan menu interaktif (memerlukan hak akses sudo)
+sudo ./deploy.sh
 ```
 
-### Langkah Penghapusan Service:
+Atau jalankan langsung via argumen CLI:
 ```bash
-# Berikan izin eksekusi skrip uninstaller
-chmod +x uninstall.sh
-
-# Hapus instalasi service
-sudo ./uninstall.sh
+sudo ./deploy.sh install     # Instalasi baru / reinstall
+sudo ./deploy.sh update      # Update kode terbaru dari GitHub
+sudo ./deploy.sh status      # Cek status service & log terbaru
+sudo ./deploy.sh uninstall   # Hapus instalasi service
 ```
 
 ---

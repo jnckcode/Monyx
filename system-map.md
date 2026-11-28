@@ -7,8 +7,7 @@
 ├── .env                      # Konfigurasi environment
 ├── .gitignore
 ├── server.js                 # Entry point Express.js
-├── install.sh                # Script installer systemd service (Linux)
-├── uninstall.sh              # Script uninstaller (Linux)
+├── deploy.sh                 # Script interaktif install, update from GitHub, status & uninstall (Linux)
 ├── database.sqlite           # Database SQLite (auto-generated)
 ├── system-map.md             # Peta sistem (Berkas ini)
 ├── system-workflow.md        # Catatan workflow aktif
@@ -32,9 +31,9 @@
 │   └── apiRoutes.js          # Route metrics, services, cron, logs, settings, modules, files
 │
 └── /public
-    ├── index.html            # Single Page Application (SPA) Frontend
-    ├── app.js                # Logika frontend & chart render & File Manager UI
-    └── style.css             # Desain UI Compact & Responsive + File Manager Styles
+    ├── index.html            # Single Page Application (SPA) Frontend (Zinc Steel Sidebar Layout)
+    ├── app.js                # Logika frontend, process list, chart render, log filter & File Manager UI
+    └── style.css             # Desain UI Zinc Steel (flat, tech-minimalist, tanpa efek berat)
 ```
 
 ## 2. ENDPOINT API MAP

@@ -4,24 +4,21 @@
   <!--
   /**
    * @file: index.html
-   * @description: SPA Frontend Monyx — Dark Mode Dashboard dengan login, metrics, services, logs, cron, settings
-   * @dependencies: Tailwind CSS (CDN), Chart.js (CDN), JetBrains Mono (Google Fonts), style.css, app.js
-   * @state: Stable
-   * @last_updated: 2026-07-06 v0.2.0
+   * @description: SPA Frontend Monyx — Zinc Steel dark dashboard. Sidebar nav, flat cards, anti-slop.
+   * @dependencies: Tailwind CSS (CDN), Chart.js (CDN), JetBrains Mono (Google Fonts), Lucide Icons, style.css, app.js
+   * @state: Under Construction
+   * @last_updated: 2026-11-28 v1.0.0
    */
   -->
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Monyx - Armbian Server Monitor Dashboard. Real-time system metrics, service management, and server monitoring.">
+  <meta name="description" content="Monyx — Armbian Server Monitor Dashboard">
   <title>Monyx — Server Monitor</title>
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-
-  <!-- Tailwind CSS v3 Play CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 
   <!-- Chart.js -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
@@ -42,8 +39,8 @@
   <div id="loginPage" class="login-container">
     <div class="login-card">
       <div class="logo">
-        <h1>◆ MONYX</h1>
-        <p>Armbian Server Monitor</p>
+        <h1>MONYX</h1>
+        <p>Server Monitor</p>
       </div>
 
       <div id="loginError" class="login-error"></div>
@@ -57,9 +54,7 @@
           <label for="password">Password</label>
           <input type="password" id="password" name="password" placeholder="••••••••" required>
         </div>
-        <button type="submit" id="loginBtn" class="btn-primary">
-          Sign In
-        </button>
+        <button type="submit" id="loginBtn" class="btn-primary">Sign In</button>
       </form>
     </div>
   </div>
@@ -69,49 +64,50 @@
        ========================================== -->
   <div id="dashboard" class="dashboard">
 
-    <!-- Header -->
-    <header class="header">
-      <div class="brand">
-        <div class="status-dot"></div>
-        <h1>◆ MONYX</h1>
-      </div>
-      <div class="header-actions">
-        <span class="hostname" id="hostnameDisplay">—</span>
-        <button class="btn-icon" id="refreshBtn" title="Refresh">
-          <i data-lucide="refresh-cw" style="width:16px;height:16px"></i>
+    <!-- Topbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle menu">
+          <i data-lucide="menu" style="width:20px;height:20px"></i>
         </button>
-        <button class="btn-icon" id="logoutBtn" title="Logout">
-          <i data-lucide="log-out" style="width:16px;height:16px"></i>
+        <div class="topbar-brand">
+          <div class="status-dot" id="serverHealthDot" title="Server health"></div>
+          <h1>MONYX</h1>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span class="hostname" id="hostnameDisplay">—</span>
+        <button class="btn-icon" id="refreshBtn" title="Refresh" aria-label="Refresh data">
+          <i data-lucide="refresh-cw" style="width:14px;height:14px"></i>
+        </button>
+        <button class="btn-icon" id="logoutBtn" title="Logout" aria-label="Log out">
+          <i data-lucide="log-out" style="width:14px;height:14px"></i>
         </button>
       </div>
     </header>
 
-    <!-- Navigation Tabs -->
-    <nav class="nav-tabs" id="navTabs">
-      <button class="nav-tab active" data-tab="overview">
-        <i data-lucide="layout-dashboard" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Overview
-      </button>
-      <button class="nav-tab" data-tab="services">
-        <i data-lucide="server" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Services
-      </button>
-      <button class="nav-tab" data-tab="logs">
-        <i data-lucide="terminal" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Logs
-      </button>
-      <button class="nav-tab" data-tab="cron">
-        <i data-lucide="clock" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Cron Jobs
-      </button>
-      <button class="nav-tab" data-tab="settings">
-        <i data-lucide="settings" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Settings
-      </button>
-      <button class="nav-tab" data-tab="files" id="navTabFiles" style="display:none">
-        <i data-lucide="folder-open" style="width:14px;height:14px;vertical-align:-2px;margin-right:4px"></i>
-        Files
-      </button>
+    <!-- Sidebar -->
+    <nav class="sidebar" id="sidebar">
+      <div class="sidebar-nav" id="sidebarNav">
+        <button class="nav-item active" data-tab="overview" data-tooltip="Overview" aria-label="Overview">
+          <i data-lucide="monitor" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="services" data-tooltip="Services" aria-label="Services">
+          <i data-lucide="server" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="logs" data-tooltip="Logs" aria-label="Logs">
+          <i data-lucide="terminal" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="cron" data-tooltip="Cron Jobs" aria-label="Cron Jobs">
+          <i data-lucide="clock" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="files" id="navItemFiles" style="display:none" data-tooltip="Files" aria-label="Files">
+          <i data-lucide="folder" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="settings" data-tooltip="Settings" aria-label="Settings">
+          <i data-lucide="settings" style="width:18px;height:18px"></i>
+        </button>
+      </div>
     </nav>
 
     <!-- Main Content -->
@@ -122,30 +118,35 @@
            ========================================== -->
       <div id="tab-overview" class="tab-panel active">
 
-        <!-- System Info Bar -->
-        <div class="sys-info-bar" id="sysInfoBar">
-          <div class="sys-info-item">
-            <span class="label">Uptime:</span>
+        <!-- Status Header -->
+        <div class="status-header" id="statusHeader">
+          <div class="health-badge">
+            <div class="status-dot" id="healthDot"></div>
+            <span class="label">Server</span>
+            <span id="healthWord">—</span>
+          </div>
+          <div class="info-item">
+            <span class="label">Uptime</span>
             <span class="value" id="uptimeValue">—</span>
           </div>
-          <div class="sys-info-item">
-            <span class="label">Load:</span>
+          <div class="info-item">
+            <span class="label">Load</span>
             <span class="value" id="loadValue">—</span>
           </div>
-          <div class="sys-info-item">
-            <span class="label">Cores:</span>
+          <div class="info-item">
+            <span class="label">Cores</span>
             <span class="value" id="cpuCoresValue">—</span>
           </div>
-          <div class="sys-info-item">
-            <span class="label">Board:</span>
+          <div class="info-item">
+            <span class="label">Board</span>
             <span class="value" id="boardValue">—</span>
           </div>
-          <div class="sys-info-item">
-            <span class="label">Kernel:</span>
+          <div class="info-item">
+            <span class="label">Kernel</span>
             <span class="value" id="kernelValue">—</span>
           </div>
-          <div class="sys-info-item">
-            <span class="label">OS:</span>
+          <div class="info-item">
+            <span class="label">OS</span>
             <span class="value" id="platformValue">—</span>
           </div>
         </div>
@@ -154,123 +155,137 @@
         <div class="metrics-grid">
 
           <!-- CPU Temperature -->
-          <div class="metric-card temp">
-            <div class="metric-header">
-              <span class="label">CPU Temperature</span>
-              <div class="icon">🌡️</div>
-            </div>
+          <div class="metric-card" id="cardTemp" data-status="safe">
+            <div class="metric-label">CPU Temp</div>
             <div class="metric-value">
-              <span id="cpuTempValue">—</span>
-              <span class="unit">°C</span>
+              <span id="cpuTempValue">—</span><span class="unit">°C</span>
             </div>
-            <div class="metric-sub" id="cpuTempSource">Source: —</div>
+            <div class="metric-sub" id="cpuTempSource">—</div>
             <div class="progress-bar">
-              <div class="progress-fill safe" id="cpuTempBar" style="width: 0%"></div>
+              <div class="progress-fill safe" id="cpuTempBar" style="width:0%"></div>
             </div>
           </div>
 
           <!-- CPU Usage -->
-          <div class="metric-card" style="--card-accent: #f59e0b">
-            <div style="position:absolute;top:0;left:0;right:0;height:3px;border-radius:12px 12px 0 0;background:linear-gradient(135deg, #f59e0b, #ef4444)"></div>
-            <div class="metric-header">
-              <span class="label">CPU Usage</span>
-              <div class="icon" style="background:rgba(245,158,11,0.15);color:#f59e0b">⚡</div>
-            </div>
+          <div class="metric-card" id="cardCpu" data-status="safe">
+            <div class="metric-label">CPU Usage</div>
             <div class="metric-value">
-              <span id="cpuUsageValue">—</span>
-              <span class="unit">%</span>
+              <span id="cpuUsageValue">—</span><span class="unit">%</span>
             </div>
             <div class="metric-sub" id="cpuModelDetail">—</div>
             <div class="progress-bar">
-              <div class="progress-fill safe" id="cpuUsageBar" style="width: 0%"></div>
+              <div class="progress-fill safe" id="cpuUsageBar" style="width:0%"></div>
             </div>
           </div>
 
-          <!-- RAM Usage -->
-          <div class="metric-card ram">
-            <div class="metric-header">
-              <span class="label">Memory (RAM)</span>
-              <div class="icon">💾</div>
-            </div>
+          <!-- RAM -->
+          <div class="metric-card" id="cardRam" data-status="safe">
+            <div class="metric-label">Memory</div>
             <div class="metric-value">
-              <span id="ramValue">—</span>
-              <span class="unit">%</span>
+              <span id="ramValue">—</span><span class="unit">%</span>
             </div>
             <div class="metric-sub" id="ramDetail">— / —</div>
             <div class="progress-bar">
-              <div class="progress-fill safe" id="ramBar" style="width: 0%"></div>
+              <div class="progress-fill safe" id="ramBar" style="width:0%"></div>
             </div>
           </div>
 
-          <!-- Disk Usage -->
-          <div class="metric-card disk">
-            <div class="metric-header">
-              <span class="label">Disk Usage</span>
-              <div class="icon">💿</div>
-            </div>
+          <!-- Disk -->
+          <div class="metric-card" id="cardDisk" data-status="safe">
+            <div class="metric-label">Disk</div>
             <div class="metric-value">
-              <span id="diskValue">—</span>
-              <span class="unit">%</span>
+              <span id="diskValue">—</span><span class="unit">%</span>
             </div>
             <div class="metric-sub" id="diskDetail">— / —</div>
             <div class="progress-bar">
-              <div class="progress-fill safe" id="diskBar" style="width: 0%"></div>
+              <div class="progress-fill safe" id="diskBar" style="width:0%"></div>
             </div>
           </div>
 
-          <!-- Network -->
-          <div class="metric-card network">
-            <div class="metric-header">
-              <span class="label">Network I/O</span>
-              <div class="icon">📡</div>
+        </div>
+
+        <!-- Network Summary (inline in overview) -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Network I/O</span>
+            <div style="display:flex;align-items:center;gap:8px">
+              <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--green)" id="netRxSummary">↓ 0 B/s</span>
+              <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan)" id="netTxSummary">↑ 0 B/s</span>
             </div>
-            <div class="metric-value" style="font-size:1.3rem">
-              <span id="netRxValue">↓ 0 B/s</span>
-            </div>
-            <div class="metric-value" style="font-size:1.3rem;margin-top:0.25rem">
-              <span id="netTxValue">↑ 0 B/s</span>
-            </div>
-            <div class="metric-sub" id="netInterface">Interface: —</div>
           </div>
         </div>
 
-        <!-- Charts -->
-        <div class="chart-container">
-          <h3>📈 System Metrics History</h3>
+        <!-- Process List -->
+        <div class="panel" id="processPanel">
+          <div class="panel-header">
+            <span class="panel-title">Top Processes</span>
+            <span style="font-size:11px;color:var(--text-muted)" id="processCount">—</span>
+          </div>
+          <div class="panel-body no-pad">
+            <table class="process-table" id="processTable">
+              <thead>
+                <tr>
+                  <th style="width:60px">PID</th>
+                  <th>Name</th>
+                  <th class="right" style="width:70px">CPU</th>
+                  <th class="right" style="width:70px">MEM</th>
+                </tr>
+              </thead>
+              <tbody id="processTableBody">
+                <tr><td colspan="4" class="empty-state">Waiting for data...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Metrics History Chart -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Metrics History</span>
+          </div>
           <div class="chart-wrapper">
             <canvas id="metricsChart"></canvas>
           </div>
         </div>
 
         <!-- Network Interfaces -->
-        <div class="chart-container">
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem">
-            <h3 style="margin-bottom:0">🌐 Network Interfaces</h3>
-            <label style="display:flex;align-items:center;gap:0.4rem;font-size:0.75rem;color:var(--text-muted);cursor:pointer">
-              <input type="checkbox" id="filterPhysNet" checked style="accent-color:var(--accent-blue)">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Network Interfaces</span>
+            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer">
+              <input type="checkbox" id="filterPhysNet" checked style="accent-color:var(--blue);width:13px;height:13px">
               Physical Only
             </label>
           </div>
-          <div class="service-list" id="networkList">
-            <div style="text-align:center;padding:1rem;color:var(--text-muted)">Waiting for data...</div>
+          <div class="panel-body no-pad">
+            <div class="net-list" id="networkList">
+              <div class="empty-state">Waiting for data...</div>
+            </div>
           </div>
         </div>
 
-        <!-- Disk Partitions -->
-        <div class="chart-container" id="partitionsContainer" style="display:none">
-          <h3>💿 Attached Storage & Partitions</h3>
-          <div id="partitionsList"></div>
+        <!-- Storage Partitions -->
+        <div class="panel" id="partitionsContainer" style="display:none">
+          <div class="panel-header">
+            <span class="panel-title">Storage & Partitions</span>
+          </div>
+          <div class="panel-body no-pad" id="partitionsList"></div>
         </div>
+
       </div>
 
       <!-- ==========================================
            TAB: SERVICES
            ========================================== -->
       <div id="tab-services" class="tab-panel">
-        <div class="service-list" id="serviceList">
-          <div style="text-align:center;padding:2rem;color:var(--text-muted)">
-            <div class="spinner"></div>
-            <p style="margin-top:0.75rem">Loading services...</p>
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">System Services</span>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="service-list" id="serviceList">
+              <div class="empty-state"><div class="spinner"></div><p style="margin-top:8px">Loading services...</p></div>
+            </div>
           </div>
         </div>
       </div>
@@ -283,21 +298,15 @@
           <div class="log-toolbar">
             <select id="logService">
               <option value="">System Log</option>
-              <option value="nginx">nginx</option>
-              <option value="docker">docker</option>
-              <option value="mariadb">mariadb</option>
-              <option value="ssh">ssh</option>
-              <option value="sshd">sshd</option>
-              <option value="monyx">monyx</option>
-              <option value="zerotier-one">zerotier</option>
             </select>
-            <input type="number" id="logLines" value="50" min="10" max="200" style="width:80px" placeholder="Lines">
+            <input type="number" id="logLines" value="50" min="10" max="200" style="width:70px" placeholder="Lines">
+            <input type="text" id="logSearch" class="log-search" placeholder="Filter logs...">
             <button class="btn-icon" id="fetchLogsBtn">
-              <i data-lucide="download" style="width:14px;height:14px"></i> Fetch
+              <i data-lucide="download" style="width:13px;height:13px"></i> Fetch
             </button>
           </div>
           <div class="log-output" id="logOutput">
-            <span style="color:var(--text-muted)">Select a service and click Fetch to view logs...</span>
+            <span style="color:var(--text-muted)">Select a service and click Fetch to view logs.</span>
           </div>
         </div>
       </div>
@@ -309,13 +318,17 @@
         <div class="cron-form" id="cronForm">
           <input type="text" id="cronSchedule" placeholder="*/5 * * * *" title="Cron Schedule">
           <input type="text" id="cronCommand" placeholder="/path/to/script.sh" title="Command">
-          <button class="btn-add" id="addCronBtn">+ Add</button>
+          <button class="btn-add" id="addCronBtn">Add</button>
         </div>
 
-        <div class="cron-list" id="cronList" style="margin-top:1rem">
-          <div style="text-align:center;padding:2rem;color:var(--text-muted)">
-            <div class="spinner"></div>
-            <p style="margin-top:0.75rem">Loading cron jobs...</p>
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Scheduled Jobs</span>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="cron-list" id="cronList">
+              <div class="empty-state"><div class="spinner"></div><p style="margin-top:8px">Loading cron jobs...</p></div>
+            </div>
           </div>
         </div>
       </div>
@@ -325,7 +338,10 @@
            ========================================== -->
       <div id="tab-settings" class="tab-panel">
         <div class="settings-card">
-          <h3>🤖 Telegram Bot Configuration</h3>
+          <h2>
+            <i data-lucide="send" style="width:16px;height:16px"></i>
+            Telegram Bot
+          </h2>
           <div class="settings-form">
             <div class="form-group">
               <label for="telegramChatId">Chat ID</label>
@@ -339,22 +355,28 @@
           </div>
         </div>
 
-        <div class="settings-card" style="margin-top:1.5rem">
-          <h3>⚡ System Power Control</h3>
-          <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:1rem">Perform power control actions on the server.</p>
-          <div style="display:flex;gap:0.75rem">
-            <button class="btn-sm stop" style="padding:0.6rem 1.25rem;font-size:0.8rem" onclick="systemPowerAction('reboot')">Reboot Server</button>
-            <button class="btn-sm stop" style="padding:0.6rem 1.25rem;font-size:0.8rem;background:rgba(239,68,68,0.2);border-color:var(--accent-red)" onclick="systemPowerAction('shutdown')">Shutdown Server</button>
+        <div class="settings-card danger">
+          <h2>
+            <i data-lucide="power" style="width:16px;height:16px"></i>
+            Power Control
+          </h2>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:var(--space-lg)">Dangerous actions. Use with caution.</p>
+          <div style="display:flex;gap:8px">
+            <button class="btn-sm restart" style="padding:8px 16px" onclick="systemPowerAction('reboot')">Reboot</button>
+            <button class="btn-sm stop" style="padding:8px 16px" onclick="systemPowerAction('shutdown')">Shutdown</button>
           </div>
         </div>
 
-        <div class="settings-card" style="margin-top:1.5rem">
-          <h3>📂 Modules</h3>
-          <p style="font-size:0.8rem;color:var(--text-muted);margin-bottom:1rem">Enable or disable optional features.</p>
+        <div class="settings-card">
+          <h2>
+            <i data-lucide="puzzle" style="width:16px;height:16px"></i>
+            Modules
+          </h2>
+          <p style="font-size:12px;color:var(--text-muted);margin-bottom:var(--space-md)">Enable or disable optional features.</p>
           <div class="module-toggle-row">
             <div>
               <span class="module-label">File Manager</span>
-              <span style="font-size:0.75rem;color:var(--text-muted);display:block">Browse and manage files in /mnt/</span>
+              <span style="font-size:12px;color:var(--text-muted);display:block;margin-top:2px">Browse and manage files in /mnt/</span>
             </div>
             <label class="toggle-switch">
               <input type="checkbox" id="moduleFileManager">
@@ -365,30 +387,27 @@
       </div>
 
       <!-- ==========================================
-           TAB: FILES (visible only when module enabled)
+           TAB: FILES
            ========================================== -->
       <div id="tab-files" class="tab-panel">
         <div class="file-manager">
-          <!-- Breadcrumb -->
           <div class="file-breadcrumb" id="fileBreadcrumb">
             <span class="breadcrumb-item" data-path="/mnt">/mnt</span>
           </div>
 
-          <!-- Toolbar -->
           <div class="file-toolbar">
             <button class="btn-icon" id="fileRefreshBtn" title="Refresh">
-              <i data-lucide="refresh-cw" style="width:14px;height:14px"></i> Refresh
+              <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Refresh
             </button>
             <button class="btn-icon" id="fileMkdirBtn" title="New Folder">
-              <i data-lucide="folder-plus" style="width:14px;height:14px"></i> New Folder
+              <i data-lucide="folder-plus" style="width:13px;height:13px"></i> New Folder
             </button>
             <label class="btn-icon file-upload-label" title="Upload File">
-              <i data-lucide="upload" style="width:14px;height:14px"></i> Upload
+              <i data-lucide="upload" style="width:13px;height:13px"></i> Upload
               <input type="file" id="fileUploadInput" style="display:none">
             </label>
           </div>
 
-          <!-- File Table -->
           <div class="file-table-wrapper">
             <table class="file-table">
               <thead>
@@ -400,12 +419,7 @@
                 </tr>
               </thead>
               <tbody id="fileTableBody">
-                <tr>
-                  <td colspan="4" style="text-align:center;padding:2rem;color:var(--text-muted)">
-                    <div class="spinner"></div>
-                    <p style="margin-top:0.75rem">Enable File Manager in Settings to browse files...</p>
-                  </td>
-                </tr>
+                <tr><td colspan="4" class="empty-state">Enable File Manager in Settings to browse files.</td></tr>
               </tbody>
             </table>
           </div>
@@ -421,18 +435,18 @@
 <div id="fileContextMenu" class="context-menu">
   <button class="context-item" id="ctxOpenBtn"><i data-lucide="folder-open"></i> Open / Preview</button>
   <button class="context-item" id="ctxDownloadBtn"><i data-lucide="download"></i> Download</button>
-  <button class="context-item" id="ctxRenameBtn"><i data-lucide="edit-3"></i> Rename</button>
+  <button class="context-item" id="ctxRenameBtn"><i data-lucide="pencil"></i> Rename</button>
   <button class="context-item delete" id="ctxDeleteBtn"><i data-lucide="trash-2"></i> Delete</button>
 </div>
 
 <!-- Media Preview Modal -->
 <div id="mediaPreviewModal" class="modal" style="display:none">
-  <div class="modal-content glass" style="max-width:850px;width:95%">
+  <div class="modal-content">
     <div class="modal-header">
-      <h3 id="previewTitle">File Preview</h3>
-      <button class="close-btn" id="closePreviewBtn" title="Close">&times;</button>
+      <h2 id="previewTitle">File Preview</h2>
+      <button class="close-btn" id="closePreviewBtn" title="Close" aria-label="Close preview">&times;</button>
     </div>
-    <div class="modal-body" id="previewBody" style="display:flex;justify-content:center;align-items:center;min-height:220px;overflow:auto;max-height:75vh">
+    <div class="modal-body" id="previewBody" style="display:flex;justify-content:center;align-items:center;min-height:200px;overflow:auto;max-height:75vh">
       <!-- Content dynamically inserted -->
     </div>
   </div>
