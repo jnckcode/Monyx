@@ -314,16 +314,6 @@ a:hover { text-decoration: underline; }
 .range-btn:hover { color: var(--text); }
 .range-btn.active { background: var(--bg-raised); color: var(--text); }
 
-/* Mobile menu toggle */
-.sidebar-toggle {
-  display: none;
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  cursor: pointer;
-  padding: 4px;
-}
-
 /* ==========================================
    SEGMENT: SIDEBAR NAVIGATION
    ========================================== */
@@ -416,10 +406,40 @@ a:hover { text-decoration: underline; }
 
 .main-content {
   margin-left: var(--sidebar-w);
+  width: calc(100% - var(--sidebar-w));
   margin-top: 0;
   padding: var(--space-xl);
-  max-width: 1240px;
   min-height: calc(100vh - var(--topbar-h));
+}
+
+.bento-grid {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr;
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.bento-grid.bento-equal {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.bento-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.bento-col .panel,
+.bento-col .io-summary-grid {
+  margin-bottom: 0;
+}
+
+@media (max-width: 1100px) {
+  .bento-grid,
+  .bento-grid.bento-equal {
+    grid-template-columns: 1fr;
+  }
 }
 
 .tab-panel {
@@ -1560,6 +1580,7 @@ a:hover { text-decoration: underline; }
 
   .main-content {
     margin-left: 0;
+    width: 100%;
     padding: var(--space-lg);
     padding-bottom: 68px;
   }
@@ -1567,7 +1588,6 @@ a:hover { text-decoration: underline; }
   .metrics-grid { grid-template-columns: 1fr; }
 
   .topbar .hostname { display: none; }
-  .sidebar-toggle { display: flex; }
 
   .cron-form { grid-template-columns: 1fr; }
 

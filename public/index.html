@@ -67,9 +67,6 @@
     <!-- Topbar -->
     <header class="topbar">
       <div class="topbar-left">
-        <button class="sidebar-toggle" id="sidebarToggle" aria-label="Toggle menu">
-          <i data-lucide="menu" style="width:20px;height:20px"></i>
-        </button>
         <div class="topbar-brand">
           <div class="status-dot" id="serverHealthDot" title="Server health"></div>
           <h1>MONYX</h1>
@@ -215,114 +212,121 @@
 
         </div>
 
-        <!-- Per-Core CPU & Frequency -->
-        <div class="panel" id="cpuCoresPanel">
-          <div class="panel-header">
-            <span class="panel-title">CPU Cores &amp; Frequency</span>
-            <div style="display:flex;align-items:center;gap:8px">
-              <span class="tag-badge" id="cpuGovernor">—</span>
-              <span class="tag-badge danger" id="cpuThrottleBadge" style="display:none">Throttled</span>
+        <!-- Bento 2-Column Grid (Desktop) -->
+        <div class="bento-grid">
+          <div class="bento-col">
+            <!-- Metrics History Chart -->
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">Metrics History</span>
+                <div class="range-group" id="chartRangeGroup">
+                  <button class="range-btn active" data-range="live">Live</button>
+                  <button class="range-btn" data-range="1h">1H</button>
+                  <button class="range-btn" data-range="6h">6H</button>
+                  <button class="range-btn" data-range="24h">24H</button>
+                  <button class="range-btn" data-range="7d">7D</button>
+                </div>
+              </div>
+              <div class="chart-wrapper">
+                <canvas id="metricsChart"></canvas>
+              </div>
             </div>
-          </div>
-          <div class="panel-body">
-            <div class="cores-grid" id="cpuCoresGrid">
-              <span style="font-size:12px;color:var(--text-muted)">Waiting for core telemetry...</span>
-            </div>
-          </div>
-        </div>
 
-        <!-- Network & Disk I/O Summary -->
-        <div class="io-summary-grid">
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Network I/O</span>
-              <div style="display:flex;align-items:center;gap:10px">
-                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="netRxSummary">↓ 0 B/s</span>
-                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--cyan)" id="netTxSummary">↑ 0 B/s</span>
+            <!-- Process List -->
+            <div class="panel" id="processPanel">
+              <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+                <span class="panel-title">Top Processes</span>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                  <input type="text" id="processSearch" placeholder="Filter process..." style="padding:4px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:140px;outline:none">
+                  <div class="range-group" id="processSortGroup">
+                    <button class="range-btn active" data-sort="cpu">CPU</button>
+                    <button class="range-btn" data-sort="mem">MEM</button>
+                  </div>
+                  <span style="font-size:12px;color:var(--text-muted)" id="processCount">—</span>
+                </div>
+              </div>
+              <div class="panel-body no-pad">
+                <table class="process-table" id="processTable">
+                  <thead>
+                    <tr>
+                      <th style="width:60px">PID</th>
+                      <th>Name</th>
+                      <th class="right" style="width:65px">CPU</th>
+                      <th class="right" style="width:65px">MEM</th>
+                      <th class="right" style="width:70px">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody id="processTableBody">
+                    <tr><td colspan="5" class="empty-state">Waiting for data...</td></tr>
+                  </tbody>
+                </table>
               </div>
             </div>
           </div>
-          <div class="panel">
-            <div class="panel-header">
-              <span class="panel-title">Disk I/O</span>
-              <div style="display:flex;align-items:center;gap:10px">
-                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="diskReadSummary">R 0 B/s</span>
-                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--amber)" id="diskWriteSummary">W 0 B/s</span>
+
+          <div class="bento-col">
+            <!-- Per-Core CPU & Frequency -->
+            <div class="panel" id="cpuCoresPanel">
+              <div class="panel-header">
+                <span class="panel-title">CPU Cores &amp; Frequency</span>
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="tag-badge" id="cpuGovernor">—</span>
+                  <span class="tag-badge danger" id="cpuThrottleBadge" style="display:none">Throttled</span>
+                </div>
+              </div>
+              <div class="panel-body">
+                <div class="cores-grid" id="cpuCoresGrid">
+                  <span style="font-size:12px;color:var(--text-muted)">Waiting for core telemetry...</span>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
 
-        <!-- Process List -->
-        <div class="panel" id="processPanel">
-          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
-            <span class="panel-title">Top Processes</span>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <input type="text" id="processSearch" placeholder="Filter process..." style="padding:4px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:140px;outline:none">
-              <div class="range-group" id="processSortGroup">
-                <button class="range-btn active" data-sort="cpu">CPU</button>
-                <button class="range-btn" data-sort="mem">MEM</button>
+            <!-- Network & Disk I/O Summary -->
+            <div class="io-summary-grid">
+              <div class="panel">
+                <div class="panel-header">
+                  <span class="panel-title">Network I/O</span>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="netRxSummary">↓ 0 B/s</span>
+                    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--cyan)" id="netTxSummary">↑ 0 B/s</span>
+                  </div>
+                </div>
               </div>
-              <span style="font-size:12px;color:var(--text-muted)" id="processCount">—</span>
+              <div class="panel">
+                <div class="panel-header">
+                  <span class="panel-title">Disk I/O</span>
+                  <div style="display:flex;align-items:center;gap:10px">
+                    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="diskReadSummary">R 0 B/s</span>
+                    <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--amber)" id="diskWriteSummary">W 0 B/s</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Network Interfaces -->
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">Network Interfaces</span>
+                <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer">
+                  <input type="checkbox" id="filterPhysNet" checked style="accent-color:var(--blue);width:13px;height:13px">
+                  Physical Only
+                </label>
+              </div>
+              <div class="panel-body no-pad">
+                <div class="net-list" id="networkList">
+                  <div class="empty-state">Waiting for data...</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Storage Partitions -->
+            <div class="panel" id="partitionsContainer" style="display:none">
+              <div class="panel-header">
+                <span class="panel-title">Storage &amp; Partitions</span>
+              </div>
+              <div class="panel-body no-pad" id="partitionsList"></div>
             </div>
           </div>
-          <div class="panel-body no-pad">
-            <table class="process-table" id="processTable">
-              <thead>
-                <tr>
-                  <th style="width:60px">PID</th>
-                  <th>Name</th>
-                  <th class="right" style="width:65px">CPU</th>
-                  <th class="right" style="width:65px">MEM</th>
-                  <th class="right" style="width:70px">Action</th>
-                </tr>
-              </thead>
-              <tbody id="processTableBody">
-                <tr><td colspan="5" class="empty-state">Waiting for data...</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Metrics History Chart -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Metrics History</span>
-            <div class="range-group" id="chartRangeGroup">
-              <button class="range-btn active" data-range="live">Live</button>
-              <button class="range-btn" data-range="1h">1H</button>
-              <button class="range-btn" data-range="6h">6H</button>
-              <button class="range-btn" data-range="24h">24H</button>
-              <button class="range-btn" data-range="7d">7D</button>
-            </div>
-          </div>
-          <div class="chart-wrapper">
-            <canvas id="metricsChart"></canvas>
-          </div>
-        </div>
-
-        <!-- Network Interfaces -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">Network Interfaces</span>
-            <label style="display:flex;align-items:center;gap:6px;font-size:11px;color:var(--text-muted);cursor:pointer">
-              <input type="checkbox" id="filterPhysNet" checked style="accent-color:var(--blue);width:13px;height:13px">
-              Physical Only
-            </label>
-          </div>
-          <div class="panel-body no-pad">
-            <div class="net-list" id="networkList">
-              <div class="empty-state">Waiting for data...</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Storage Partitions -->
-        <div class="panel" id="partitionsContainer" style="display:none">
-          <div class="panel-header">
-            <span class="panel-title">Storage & Partitions</span>
-          </div>
-          <div class="panel-body no-pad" id="partitionsList"></div>
         </div>
 
       </div>
@@ -467,90 +471,94 @@
            TAB: MAINTENANCE & DIAGNOSTICS
            ========================================== -->
       <div id="tab-maintenance" class="tab-panel">
+        <div class="bento-grid bento-equal">
+          <div class="bento-col">
+            <!-- System Diagnose & Fix Tips -->
+            <div class="panel">
+              <div class="panel-header">
+                <span class="panel-title">System Diagnose &amp; Fix Tips</span>
+                <button class="btn-icon" id="runDiagnoseBtn">
+                  <i data-lucide="activity" style="width:13px;height:13px"></i> Run Diagnose
+                </button>
+              </div>
+              <div class="panel-body no-pad">
+                <div class="service-list" id="diagnoseList">
+                  <div class="empty-state">Click Run Diagnose to inspect system health...</div>
+                </div>
+              </div>
+            </div>
 
-        <!-- System Diagnose & Fix Tips -->
-        <div class="panel">
-          <div class="panel-header">
-            <span class="panel-title">System Diagnose &amp; Fix Tips</span>
-            <button class="btn-icon" id="runDiagnoseBtn">
-              <i data-lucide="activity" style="width:13px;height:13px"></i> Run Diagnose
-            </button>
+            <!-- System Updates -->
+            <div class="panel">
+              <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+                <div style="display:flex;align-items:center;gap:8px">
+                  <span class="panel-title">System Updates (APT)</span>
+                  <span class="tag-badge warn" id="rebootRequiredBadge" style="display:none">Reboot Required</span>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button class="btn-icon" id="checkUpdatesBtn">
+                    <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Check Updates
+                  </button>
+                  <button class="btn-sm restart" id="runUpgradeBtn" style="padding:6px 12px">Upgrade All</button>
+                </div>
+              </div>
+              <div class="panel-body no-pad">
+                <table class="process-table">
+                  <thead>
+                    <tr>
+                      <th>Package</th>
+                      <th>Current</th>
+                      <th>Available</th>
+                      <th class="right">Type</th>
+                    </tr>
+                  </thead>
+                  <tbody id="updatesTableBody">
+                    <tr><td colspan="4" class="empty-state">Click Check Updates to scan APT...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
           </div>
-          <div class="panel-body no-pad">
-            <div class="service-list" id="diagnoseList">
-              <div class="empty-state">Click Run Diagnose to inspect system health...</div>
+
+          <div class="bento-col">
+            <!-- Safe Deep Storage Cleaner -->
+            <div class="panel">
+              <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+                <div>
+                  <span class="panel-title">Safe Deep Storage Cleaner</span>
+                  <span style="font-size:12px;color:var(--text-muted);margin-left:8px" id="cleanerTotalSize">—</span>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button class="btn-icon" id="scanCleanerBtn">
+                    <i data-lucide="search" style="width:13px;height:13px"></i> Scan
+                  </button>
+                  <button class="btn-sm start" id="runCleanerBtn" style="padding:6px 12px">Clean Selected</button>
+                </div>
+              </div>
+              <div class="panel-body no-pad">
+                <div class="service-list" id="cleanerList">
+                  <div class="empty-state">Click Scan to calculate safe reclaimable space...</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Program Manager (Install / Uninstall) -->
+            <div class="panel">
+              <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+                <span class="panel-title">Program Manager (APT)</span>
+                <div style="display:flex;gap:6px">
+                  <input type="text" id="pkgSearchInput" placeholder="Search package (e.g. htop)" style="padding:5px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:190px;outline:none">
+                  <button class="btn-icon" id="pkgSearchBtn">Search</button>
+                </div>
+              </div>
+              <div class="panel-body no-pad">
+                <div class="service-list" id="pkgSearchResults">
+                  <div class="empty-state">Search APT packages to install or safely uninstall.</div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
-
-        <!-- Safe Deep Storage Cleaner -->
-        <div class="panel">
-          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
-            <div>
-              <span class="panel-title">Safe Deep Storage Cleaner</span>
-              <span style="font-size:12px;color:var(--text-muted);margin-left:8px" id="cleanerTotalSize">—</span>
-            </div>
-            <div style="display:flex;gap:8px">
-              <button class="btn-icon" id="scanCleanerBtn">
-                <i data-lucide="search" style="width:13px;height:13px"></i> Scan
-              </button>
-              <button class="btn-sm start" id="runCleanerBtn" style="padding:6px 12px">Clean Selected</button>
-            </div>
-          </div>
-          <div class="panel-body no-pad">
-            <div class="service-list" id="cleanerList">
-              <div class="empty-state">Click Scan to calculate safe reclaimable space...</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- System Updates -->
-        <div class="panel">
-          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
-            <div style="display:flex;align-items:center;gap:8px">
-              <span class="panel-title">System Updates (APT)</span>
-              <span class="tag-badge warn" id="rebootRequiredBadge" style="display:none">Reboot Required</span>
-            </div>
-            <div style="display:flex;gap:8px">
-              <button class="btn-icon" id="checkUpdatesBtn">
-                <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Check Updates
-              </button>
-              <button class="btn-sm restart" id="runUpgradeBtn" style="padding:6px 12px">Upgrade All</button>
-            </div>
-          </div>
-          <div class="panel-body no-pad">
-            <table class="process-table">
-              <thead>
-                <tr>
-                  <th>Package</th>
-                  <th>Current</th>
-                  <th>Available</th>
-                  <th class="right">Type</th>
-                </tr>
-              </thead>
-              <tbody id="updatesTableBody">
-                <tr><td colspan="4" class="empty-state">Click Check Updates to scan APT...</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        <!-- Program Manager (Install / Uninstall) -->
-        <div class="panel">
-          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
-            <span class="panel-title">Program Manager (APT)</span>
-            <div style="display:flex;gap:6px">
-              <input type="text" id="pkgSearchInput" placeholder="Search package (e.g. htop)" style="padding:5px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:190px;outline:none">
-              <button class="btn-icon" id="pkgSearchBtn">Search</button>
-            </div>
-          </div>
-          <div class="panel-body no-pad">
-            <div class="service-list" id="pkgSearchResults">
-              <div class="empty-state">Search APT packages to install or safely uninstall.</div>
-            </div>
-          </div>
-        </div>
-
       </div>
 
       <!-- ==========================================
