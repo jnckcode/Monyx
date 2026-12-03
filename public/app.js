@@ -23,6 +23,10 @@ const APP = {
     disk: []
   },
   maxChartPoints: 60, // 5 menit data
+  chartRange: 'live',
+  processSort: 'cpu',
+  lastProcesses: [],
+  logEventSource: null,
   lastLogs: []
 };
 
@@ -178,6 +182,7 @@ function showDashboard() {
   fetchServices();
   fetchCronJobs();
   loadTelegramSettings();
+  loadAlertThresholds();
   fetchModuleStatus();
 }
 
@@ -239,16 +244,67 @@ function updateMetricsUI(data) {
     if (cardCpu) cardCpu.dataset.status = getCardStatus(cpuPct);
   }
 
-  // RAM
+  // RAM + Swap / Cache breakdown
   const ramPct = data.memory.percent;
   document.getElementById('ramValue').textContent = ramPct.toFixed(1);
   document.getElementById('ramDetail').textContent =
     `${formatBytes(data.memory.used)} / ${formatBytes(data.memory.total)}`;
+  const ramExtra = document.getElementById('ramExtraDetail');
+  if (ramExtra) {
+    const cacheTotal = (data.memory.buffers || 0) + (data.memory.cached || 0);
+    const swap = data.memory.swap;
+    const swapText = swap && swap.total > 0
+      ? `Swap ${formatBytes(swap.used)}/${formatBytes(swap.total)}`
+      : 'No Swap';
+    ramExtra.textContent = `Cache ${formatBytes(cacheTotal)} · ${swapText}`;
+  }
   const ramBar = document.getElementById('ramBar');
   ramBar.style.width = ramPct + '%';
   ramBar.className = `progress-fill ${getProgressClass(ramPct)}`;
   const cardRam = document.getElementById('cardRam');
   if (cardRam) cardRam.dataset.status = getCardStatus(ramPct);
+
+  // Per-core CPU, governor & throttling
+  const govEl = document.getElementById('cpuGovernor');
+  if (govEl && data.cpuUsage?.governor) {
+    const maxStr = data.cpuUsage.maxMhz ? ` · max ${data.cpuUsage.maxMhz} MHz` : '';
+    govEl.textContent = `${data.cpuUsage.governor}${maxStr}`;
+  }
+  const throttleEl = document.getElementById('cpuThrottleBadge');
+  if (throttleEl) {
+    throttleEl.style.display = data.cpuUsage?.throttled ? '' : 'none';
+  }
+  const coresGrid = document.getElementById('cpuCoresGrid');
+  if (coresGrid && data.cpuUsage?.cores?.length > 0) {
+    coresGrid.innerHTML = data.cpuUsage.cores.map(c => `
+      <div class="core-item">
+        <div class="core-top">
+          <span class="core-name">C${c.core}</span>
+          <span class="core-mhz">${c.mhz ? c.mhz + ' MHz' : '—'}</span>
+          <span class="core-pct">${Number(c.percent).toFixed(0)}%</span>
+        </div>
+        <div class="progress-bar" style="margin-top:0">
+          <div class="progress-fill ${getProgressClass(c.percent)}" style="width:${Math.min(c.percent, 100)}%"></div>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  // OOM Killer indicator
+  const oomBadge = document.getElementById('oomBadge');
+  if (oomBadge) {
+    const hasOom = Array.isArray(data.oomEvents) && data.oomEvents.length > 0;
+    oomBadge.style.display = hasOom ? '' : 'none';
+    if (hasOom) oomBadge.title = data.oomEvents[data.oomEvents.length - 1];
+  }
+
+  // Disk I/O summary
+  if (data.diskIO) {
+    const readEl = document.getElementById('diskReadSummary');
+    const writeEl = document.getElementById('diskWriteSummary');
+    if (readEl) readEl.textContent = `R ${formatBytesShort(data.diskIO.read_bytes_sec)}`;
+    if (writeEl) writeEl.textContent = `W ${formatBytesShort(data.diskIO.write_bytes_sec)}`;
+  }
 
   // Disk (use root partition)
   const rootDisk = data.disk.root || data.disk;
@@ -362,34 +418,147 @@ function updateMetricsUI(data) {
 
 async function fetchProcesses() {
   try {
-    const res = await apiFetch('/api/processes?sort=cpu&limit=10');
+    const res = await apiFetch(`/api/processes?sort=${APP.processSort}&limit=15`);
     const data = await res.json();
-    renderProcesses(data.processes || []);
+    APP.lastProcesses = data.processes || [];
+    renderProcesses();
   } catch (err) {
     console.error('[Processes] Fetch error:', err.message);
   }
 }
 
-function renderProcesses(processes) {
+function renderProcesses() {
   const tbody = document.getElementById('processTableBody');
   const countEl = document.getElementById('processCount');
+  const query = (document.getElementById('processSearch')?.value || '').trim().toLowerCase();
   if (!tbody) return;
 
-  if (countEl) countEl.textContent = `Showing ${processes.length}`;
+  const filtered = query
+    ? APP.lastProcesses.filter(p => p.command.toLowerCase().includes(query) || String(p.pid).includes(query))
+    : APP.lastProcesses;
 
-  if (processes.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="4" class="empty-state">No process data available.</td></tr>';
+  if (countEl) countEl.textContent = `${filtered.length} shown`;
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" class="empty-state">No matching processes.</td></tr>';
     return;
   }
 
-  tbody.innerHTML = processes.map(p => `
+  tbody.innerHTML = filtered.map(p => `
     <tr>
       <td>${p.pid}</td>
       <td class="process-name" title="${escapeHtml(p.command)}">${escapeHtml(p.command)}</td>
       <td class="right">${Number(p.cpu).toFixed(1)}%</td>
       <td class="right">${Number(p.mem).toFixed(1)}%</td>
+      <td class="right">
+        ${p.pid > 1 ? `<button class="btn-sm stop" onclick="killProcessPrompt(${p.pid}, '${escapeHtml(p.command.replace(/'/g, ''))}')">Kill</button>` : '—'}
+      </td>
     </tr>
   `).join('');
+}
+
+async function killProcessPrompt(pid, command) {
+  if (!confirm(`Terminate process PID ${pid} (${command}) with SIGTERM?`)) return;
+  try {
+    const res = await apiFetch(`/api/processes/${pid}/kill`, {
+      method: 'POST',
+      body: JSON.stringify({ signal: 'SIGTERM' })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`Process ${pid} terminated`, 'success');
+      setTimeout(fetchProcesses, 500);
+    } else {
+      showToast(data.error || 'Failed to kill process', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+/* ==========================================
+   SEGMENT: DOCKER MONITOR
+   ========================================== */
+
+async function fetchDockerContainers() {
+  const container = document.getElementById('dockerList');
+  if (!container) return;
+
+  try {
+    const res = await apiFetch('/api/docker/containers');
+    const data = await res.json();
+
+    if (!data.installed) {
+      container.innerHTML = '<div class="empty-state">Docker is not installed on this server.</div>';
+      return;
+    }
+    if (!data.available) {
+      container.innerHTML = `<div class="empty-state">Docker daemon unreachable: ${escapeHtml(data.error || 'permission denied')}</div>`;
+      return;
+    }
+    if (!data.containers || data.containers.length === 0) {
+      container.innerHTML = '<div class="empty-state">No Docker containers found.</div>';
+      return;
+    }
+
+    container.innerHTML = data.containers.map(c => {
+      const running = c.state === 'running';
+      return `
+        <div class="service-item">
+          <div class="service-info">
+            <div class="service-badge ${running ? 'active' : 'inactive'}"></div>
+            <div>
+              <div class="service-name">${escapeHtml(c.name)} <span class="net-type-tag">${escapeHtml(c.image)}</span></div>
+              <div class="service-status">${escapeHtml(c.status)}${running ? ` · CPU ${escapeHtml(c.cpu)} · MEM ${escapeHtml(c.mem)}` : ''}</div>
+            </div>
+          </div>
+          <div class="service-actions">
+            ${!running ? `<button class="btn-sm start" onclick="controlDocker('${escapeHtml(c.id)}','start')">Start</button>` : ''}
+            ${running ? `<button class="btn-sm stop" onclick="controlDocker('${escapeHtml(c.id)}','stop')">Stop</button>` : ''}
+            <button class="btn-sm restart" onclick="controlDocker('${escapeHtml(c.id)}','restart')">Restart</button>
+            <button class="btn-sm" onclick="viewDockerLogs('${escapeHtml(c.id)}','${escapeHtml(c.name)}')">Logs</button>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function controlDocker(id, action) {
+  try {
+    const res = await apiFetch(`/api/docker/containers/${encodeURIComponent(id)}/${action}`, { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`Container ${id}: ${action} successful`, 'success');
+      setTimeout(fetchDockerContainers, 800);
+    } else {
+      showToast(data.error || `Failed to ${action} container`, 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function viewDockerLogs(id, name) {
+  const modal = document.getElementById('mediaPreviewModal');
+  const title = document.getElementById('previewTitle');
+  const body = document.getElementById('previewBody');
+  if (!modal || !title || !body) return;
+
+  title.textContent = `Docker Logs: ${name}`;
+  body.innerHTML = '<div class="spinner"></div>';
+  modal.style.display = 'flex';
+
+  try {
+    const res = await apiFetch(`/api/docker/containers/${encodeURIComponent(id)}/logs?lines=100`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to fetch logs');
+    body.innerHTML = `<pre class="preview-text">${escapeHtml(data.logs || 'No logs.')}</pre>`;
+  } catch (err) {
+    body.innerHTML = `<div style="color:var(--red-text);padding:1rem">${escapeHtml(err.message)}</div>`;
+  }
 }
 
 /* ==========================================
@@ -510,7 +679,53 @@ function updateChart(temp, cpuUsage, ram, disk) {
     APP.chartData.disk.shift();
   }
 
-  if (APP.chart) APP.chart.update('none');
+  if (APP.chart && APP.chartRange === 'live') {
+    APP.chart.data.labels = APP.chartData.labels;
+    APP.chart.data.datasets[0].data = APP.chartData.temp;
+    APP.chart.data.datasets[1].data = APP.chartData.cpuUsage;
+    APP.chart.data.datasets[2].data = APP.chartData.ram;
+    APP.chart.data.datasets[3].data = APP.chartData.disk;
+    APP.chart.update('none');
+  }
+}
+
+async function setChartRange(range) {
+  APP.chartRange = range;
+  document.querySelectorAll('#chartRangeGroup .range-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.range === range);
+  });
+
+  if (!APP.chart) return;
+
+  if (range === 'live') {
+    APP.chart.data.labels = APP.chartData.labels;
+    APP.chart.data.datasets[0].data = APP.chartData.temp;
+    APP.chart.data.datasets[1].data = APP.chartData.cpuUsage;
+    APP.chart.data.datasets[2].data = APP.chartData.ram;
+    APP.chart.data.datasets[3].data = APP.chartData.disk;
+    APP.chart.update('none');
+    return;
+  }
+
+  try {
+    const res = await apiFetch(`/api/metrics/history?range=${encodeURIComponent(range)}`);
+    const json = await res.json();
+    const rows = json.data || [];
+
+    APP.chart.data.labels = rows.map(r => {
+      const d = new Date(r.timestamp * 1000);
+      return range === '7d'
+        ? d.toLocaleDateString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit' })
+        : d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    });
+    APP.chart.data.datasets[0].data = rows.map(r => r.cpu_temp);
+    APP.chart.data.datasets[1].data = rows.map(() => null); // CPU usage not stored in legacy schema
+    APP.chart.data.datasets[2].data = rows.map(r => r.ram_percent);
+    APP.chart.data.datasets[3].data = rows.map(r => r.disk_percent);
+    APP.chart.update('none');
+  } catch (err) {
+    showToast(`Failed to load ${range} history: ${err.message}`, 'error');
+  }
 }
 
 /* ==========================================
@@ -584,6 +799,358 @@ async function controlService(name, action) {
 }
 
 /* ==========================================
+   SEGMENT: SECURITY & NETWORK AUDIT
+   ========================================== */
+
+async function fetchSecurityAudit() {
+  try {
+    const res = await apiFetch('/api/security/audit');
+    const data = await res.json();
+    renderSecurityAudit(data);
+  } catch (err) {
+    console.error('[Security] Audit error:', err.message);
+  }
+}
+
+function renderSecurityAudit(data) {
+  // Fail2ban badge
+  const f2b = document.getElementById('fail2banBadge');
+  if (f2b && data.fail2ban) {
+    if (!data.fail2ban.installed) {
+      f2b.textContent = 'Fail2ban: Not Installed';
+      f2b.className = 'tag-badge';
+    } else if (data.fail2ban.active) {
+      const banCount = data.fail2ban.bannedIps?.length || 0;
+      f2b.textContent = `Fail2ban: Active (${banCount} banned)`;
+      f2b.className = banCount > 0 ? 'tag-badge warn' : 'tag-badge';
+    } else {
+      f2b.textContent = 'Fail2ban: Inactive';
+      f2b.className = 'tag-badge danger';
+    }
+  }
+
+  // SSH failed count badge
+  const sshBadge = document.getElementById('sshFailedBadge');
+  if (sshBadge && data.ssh) {
+    const cnt = data.ssh.failedCount || 0;
+    sshBadge.textContent = `SSH Failed: ${cnt}`;
+    sshBadge.className = cnt >= 10 ? 'tag-badge danger' : cnt > 0 ? 'tag-badge warn' : 'tag-badge';
+  }
+
+  // Listening ports
+  const portsBody = document.getElementById('portsTableBody');
+  const portsCount = document.getElementById('portsCount');
+  if (portsBody) {
+    const ports = data.ports || [];
+    if (portsCount) portsCount.textContent = `${ports.length} listening`;
+    if (ports.length === 0) {
+      portsBody.innerHTML = '<tr><td colspan="5" class="empty-state">No listening ports found.</td></tr>';
+    } else {
+      portsBody.innerHTML = ports.map(p => `
+        <tr>
+          <td>${escapeHtml(p.proto)}</td>
+          <td>${escapeHtml(p.address)}</td>
+          <td class="process-name">${escapeHtml(p.port)}</td>
+          <td>${escapeHtml(p.process)} <span style="color:var(--text-muted)">(${escapeHtml(p.pid)})</span></td>
+          <td class="right"><span class="tag-badge ${p.exposure === 'public' ? 'warn' : ''}">${escapeHtml(p.exposure)}</span></td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  // Active connections
+  const connsBody = document.getElementById('connsTableBody');
+  const connsCount = document.getElementById('connsCount');
+  if (connsBody) {
+    const conns = data.connections || [];
+    if (connsCount) connsCount.textContent = `${conns.length} established`;
+    if (conns.length === 0) {
+      connsBody.innerHTML = '<tr><td colspan="3" class="empty-state">No established connections.</td></tr>';
+    } else {
+      connsBody.innerHTML = conns.map(c => `
+        <tr>
+          <td>${escapeHtml(c.proto)}</td>
+          <td>${escapeHtml(c.local)}</td>
+          <td class="process-name">${escapeHtml(c.remote)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  // Recent SSH logins
+  const loginsBody = document.getElementById('sshLoginsBody');
+  if (loginsBody && data.ssh) {
+    const logins = data.ssh.recentLogins || [];
+    if (logins.length === 0) {
+      loginsBody.innerHTML = '<tr><td colspan="3" class="empty-state">No recent SSH logins.</td></tr>';
+    } else {
+      loginsBody.innerHTML = logins.map(l => `
+        <tr>
+          <td class="process-name">${escapeHtml(l.user)}</td>
+          <td>${escapeHtml(l.ip)}</td>
+          <td>${escapeHtml(l.when)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+
+  // Recent failed SSH attempts
+  const failedBody = document.getElementById('sshFailedBody');
+  if (failedBody && data.ssh) {
+    const failed = data.ssh.recentFailed || [];
+    if (failed.length === 0) {
+      failedBody.innerHTML = '<tr><td colspan="2" class="empty-state">No recent failed attempts.</td></tr>';
+    } else {
+      failedBody.innerHTML = failed.map(f => `
+        <tr>
+          <td class="process-name">${escapeHtml(f.ip)}</td>
+          <td>${escapeHtml(f.user)}</td>
+        </tr>
+      `).join('');
+    }
+  }
+}
+
+/* ==========================================
+   SEGMENT: MAINTENANCE & DIAGNOSTICS
+   ========================================== */
+
+async function runSystemDiagnose() {
+  const container = document.getElementById('diagnoseList');
+  if (!container) return;
+  container.innerHTML = '<div class="empty-state"><div class="spinner"></div> Running diagnostics...</div>';
+
+  try {
+    const res = await apiFetch('/api/maintenance/diagnose');
+    const data = await res.json();
+    const findings = data.findings || [];
+
+    container.innerHTML = findings.map(f => {
+      const badgeCls = f.severity === 'critical' ? 'danger' : f.severity === 'warning' ? 'warn' : '';
+      return `
+        <div class="service-item">
+          <div class="service-info" style="align-items:flex-start">
+            <div class="service-badge ${f.severity === 'ok' ? 'active' : 'inactive'}" style="margin-top:5px"></div>
+            <div>
+              <div class="service-name">
+                ${escapeHtml(f.title)}
+                <span class="tag-badge ${badgeCls}" style="margin-left:6px">${escapeHtml(f.severity)}</span>
+              </div>
+              <div class="service-status" style="margin-top:3px">${escapeHtml(f.detail)}</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:4px">Fix: ${escapeHtml(f.fixTip)}</div>
+            </div>
+          </div>
+          ${f.quickFix ? `<div class="service-actions"><button class="btn-sm start" onclick="executeQuickFix('${escapeHtml(f.quickFix)}')">Quick Fix</button></div>` : ''}
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function executeQuickFix(fixId) {
+  try {
+    showToast(`Running quick fix (${fixId})...`, 'info');
+    const res = await apiFetch('/api/maintenance/diagnose/fix', {
+      method: 'POST',
+      body: JSON.stringify({ fixId })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Quick fix applied!', 'success');
+      runSystemDiagnose();
+    } else {
+      showToast(data.error || 'Quick fix failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function scanCleanerTargets() {
+  const container = document.getElementById('cleanerList');
+  const totalEl = document.getElementById('cleanerTotalSize');
+  if (!container) return;
+  container.innerHTML = '<div class="empty-state"><div class="spinner"></div> Scanning safe targets...</div>';
+
+  try {
+    const res = await apiFetch('/api/maintenance/cleaner/scan');
+    const data = await res.json();
+    const targets = data.targets || [];
+    if (totalEl) totalEl.textContent = `Reclaimable: ${formatBytes(data.totalBytes || 0)}`;
+
+    container.innerHTML = targets.map(t => `
+      <label class="service-item" style="cursor:pointer">
+        <div class="service-info">
+          <input type="checkbox" class="cleaner-checkbox" value="${escapeHtml(t.id)}" ${t.sizeBytes > 0 ? 'checked' : ''} style="accent-color:var(--blue);width:15px;height:15px">
+          <div>
+            <div class="service-name">${escapeHtml(t.label)}</div>
+            <div class="service-status">${escapeHtml(t.safeNote)}</div>
+          </div>
+        </div>
+        <span class="tag-badge">${formatBytes(t.sizeBytes)}</span>
+      </label>
+    `).join('');
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function runDeepClean() {
+  const selected = Array.from(document.querySelectorAll('.cleaner-checkbox:checked')).map(el => el.value);
+  if (selected.length === 0) {
+    showToast('Select at least one target to clean.', 'error');
+    return;
+  }
+  if (!confirm(`Safely clean ${selected.length} selected target(s)? Production folders will not be touched.`)) return;
+
+  try {
+    showToast('Cleaning selected targets...', 'info');
+    const res = await apiFetch('/api/maintenance/cleaner/run', {
+      method: 'POST',
+      body: JSON.stringify({ targets: selected })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Deep clean completed!', 'success');
+      scanCleanerTargets();
+    } else {
+      showToast(data.error || 'Clean failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function fetchSystemUpdates(refresh = false) {
+  const tbody = document.getElementById('updatesTableBody');
+  const rebootBadge = document.getElementById('rebootRequiredBadge');
+  if (!tbody) return;
+  tbody.innerHTML = '<tr><td colspan="4" class="empty-state"><div class="spinner"></div> Checking APT updates...</td></tr>';
+
+  try {
+    const res = await apiFetch(`/api/maintenance/updates?refresh=${refresh ? '1' : '0'}`);
+    const data = await res.json();
+    if (rebootBadge) rebootBadge.style.display = data.rebootRequired ? '' : 'none';
+
+    const updates = data.updates || [];
+    if (updates.length === 0) {
+      tbody.innerHTML = '<tr><td colspan="4" class="empty-state">System is up to date.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = updates.map(u => `
+      <tr>
+        <td class="process-name">${escapeHtml(u.name)}</td>
+        <td>${escapeHtml(u.current)}</td>
+        <td>${escapeHtml(u.candidate)}</td>
+        <td class="right"><span class="tag-badge ${u.security ? 'danger' : ''}">${u.security ? 'security' : 'update'}</span></td>
+      </tr>
+    `).join('');
+  } catch (err) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-state">Error: ${escapeHtml(err.message)}</td></tr>`;
+  }
+}
+
+async function runSystemUpgrade() {
+  if (!confirm('Run apt-get upgrade -y on this server?')) return;
+  try {
+    showToast('Upgrading packages... this may take a minute.', 'info');
+    const res = await apiFetch('/api/maintenance/updates/upgrade', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('System upgrade completed!', 'success');
+      fetchSystemUpdates(false);
+    } else {
+      showToast(data.error || 'Upgrade failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function searchAptPackages() {
+  const q = (document.getElementById('pkgSearchInput')?.value || '').trim();
+  const container = document.getElementById('pkgSearchResults');
+  if (!container) return;
+  if (q.length < 2) {
+    showToast('Enter at least 2 characters to search.', 'error');
+    return;
+  }
+
+  container.innerHTML = '<div class="empty-state"><div class="spinner"></div> Searching APT...</div>';
+  try {
+    const res = await apiFetch(`/api/maintenance/packages/search?q=${encodeURIComponent(q)}`);
+    const data = await res.json();
+    const pkgs = data.packages || [];
+    if (pkgs.length === 0) {
+      container.innerHTML = '<div class="empty-state">No matching packages found.</div>';
+      return;
+    }
+
+    container.innerHTML = pkgs.map(p => `
+      <div class="service-item">
+        <div class="service-info">
+          <div class="service-badge ${p.installed ? 'active' : 'inactive'}"></div>
+          <div>
+            <div class="service-name">${escapeHtml(p.name)}</div>
+            <div class="service-status">${escapeHtml(p.description)}</div>
+          </div>
+        </div>
+        <div class="service-actions">
+          ${!p.installed ? `<button class="btn-sm start" onclick="installAptPackage('${escapeHtml(p.name)}')">Install</button>` : ''}
+          ${p.installed && !p.protected ? `<button class="btn-sm stop" onclick="uninstallAptPackage('${escapeHtml(p.name)}')">Uninstall</button>` : ''}
+          ${p.installed && p.protected ? `<span class="tag-badge">Protected</span>` : ''}
+        </div>
+      </div>
+    `).join('');
+  } catch (err) {
+    container.innerHTML = `<div class="empty-state">Error: ${escapeHtml(err.message)}</div>`;
+  }
+}
+
+async function installAptPackage(name) {
+  if (!confirm(`Install package "${name}"?`)) return;
+  try {
+    showToast(`Installing ${name}...`, 'info');
+    const res = await apiFetch('/api/maintenance/packages/install', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`Installed ${name}`, 'success');
+      searchAptPackages();
+    } else {
+      showToast(data.error || 'Install failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function uninstallAptPackage(name) {
+  if (!confirm(`Uninstall package "${name}"?`)) return;
+  try {
+    showToast(`Removing ${name}...`, 'info');
+    const res = await apiFetch('/api/maintenance/packages/uninstall', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast(`Removed ${name}`, 'success');
+      searchAptPackages();
+    } else {
+      showToast(data.error || 'Uninstall failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+/* ==========================================
    SEGMENT: LOG VIEWER
    ========================================== */
 
@@ -630,6 +1197,50 @@ function renderLogs() {
   } else {
     output.innerHTML = '<span style="color:var(--text-muted)">No matching logs found.</span>';
   }
+}
+
+function stopLiveLogs() {
+  if (APP.logEventSource) {
+    APP.logEventSource.close();
+    APP.logEventSource = null;
+  }
+  const btn = document.getElementById('toggleLiveLogsBtn');
+  if (btn) btn.classList.remove('active');
+}
+
+function toggleLiveLogs() {
+  if (APP.logEventSource) {
+    stopLiveLogs();
+    showToast('Live log tail stopped', 'info');
+    return;
+  }
+
+  const service = document.getElementById('logService').value;
+  const btn = document.getElementById('toggleLiveLogsBtn');
+  const url = `/api/logs/stream?service=${encodeURIComponent(service)}&token=${encodeURIComponent(APP.token)}`;
+
+  APP.lastLogs = [];
+  renderLogs();
+
+  const es = new EventSource(url);
+  APP.logEventSource = es;
+  if (btn) btn.classList.add('active');
+
+  es.onmessage = (event) => {
+    try {
+      const payload = JSON.parse(event.data);
+      if (payload.line) {
+        APP.lastLogs.push(payload.line);
+        if (APP.lastLogs.length > 300) APP.lastLogs.shift();
+        renderLogs();
+      }
+    } catch (_) {}
+  };
+
+  es.onerror = () => {
+    stopLiveLogs();
+    showToast('Live log stream disconnected', 'error');
+  };
 }
 
 /* ==========================================
@@ -759,6 +1370,51 @@ async function saveTelegramSettings() {
   }
 }
 
+async function testTelegramNotification() {
+  try {
+    const res = await apiFetch('/api/settings/telegram/test', { method: 'POST' });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Test notification sent!', 'success');
+    } else {
+      showToast(data.error || 'Test failed', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
+async function loadAlertThresholds() {
+  try {
+    const res = await apiFetch('/api/settings/alerts');
+    const data = await res.json();
+    if (document.getElementById('alertRam')) document.getElementById('alertRam').value = data.ram ?? 90;
+    if (document.getElementById('alertTemp')) document.getElementById('alertTemp').value = data.temp ?? 80;
+    if (document.getElementById('alertDisk')) document.getElementById('alertDisk').value = data.disk ?? 90;
+  } catch (_) {}
+}
+
+async function saveAlertThresholds() {
+  const ram = Number(document.getElementById('alertRam')?.value || 90);
+  const temp = Number(document.getElementById('alertTemp')?.value || 80);
+  const disk = Number(document.getElementById('alertDisk')?.value || 90);
+
+  try {
+    const res = await apiFetch('/api/settings/alerts', {
+      method: 'PUT',
+      body: JSON.stringify({ ram, temp, disk })
+    });
+    const data = await res.json();
+    if (res.ok) {
+      showToast('Alert thresholds saved!', 'success');
+    } else {
+      showToast(data.error || 'Failed to save thresholds', 'error');
+    }
+  } catch (err) {
+    showToast(`Error: ${err.message}`, 'error');
+  }
+}
+
 /* ==========================================
    SEGMENT: TAB NAVIGATION
    ========================================== */
@@ -776,6 +1432,13 @@ function switchTab(tabName) {
 
   // Load data for specific tabs
   if (tabName === 'services') fetchServices();
+  if (tabName === 'docker') fetchDockerContainers();
+  if (tabName === 'security') fetchSecurityAudit();
+  if (tabName === 'maintenance') {
+    runSystemDiagnose();
+    scanCleanerTargets();
+    fetchSystemUpdates(false);
+  }
   if (tabName === 'cron') fetchCronJobs();
   if (tabName === 'files') fetchFiles();
 }
@@ -810,14 +1473,62 @@ document.addEventListener('DOMContentLoaded', async () => {
   });
 
   // Fetch logs & live search filter
-  document.getElementById('fetchLogsBtn').addEventListener('click', fetchLogs);
+  document.getElementById('fetchLogsBtn').addEventListener('click', () => {
+    stopLiveLogs();
+    fetchLogs();
+  });
+  document.getElementById('toggleLiveLogsBtn')?.addEventListener('click', toggleLiveLogs);
   document.getElementById('logSearch')?.addEventListener('input', renderLogs);
+
+  // Chart range selector
+  document.getElementById('chartRangeGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.range-btn');
+    if (btn && btn.dataset.range) setChartRange(btn.dataset.range);
+  });
+
+  // Process sort & filter
+  document.getElementById('processSortGroup')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('.range-btn');
+    if (btn && btn.dataset.sort) {
+      APP.processSort = btn.dataset.sort;
+      document.querySelectorAll('#processSortGroup .range-btn').forEach(b => {
+        b.classList.toggle('active', b.dataset.sort === APP.processSort);
+      });
+      fetchProcesses();
+    }
+  });
+  document.getElementById('processSearch')?.addEventListener('input', renderProcesses);
+
+  // Docker refresh
+  document.getElementById('refreshDockerBtn')?.addEventListener('click', () => {
+    fetchDockerContainers();
+    showToast('Docker list refreshed', 'info');
+  });
+
+  // Security audit refresh
+  document.getElementById('refreshSecurityBtn')?.addEventListener('click', () => {
+    fetchSecurityAudit();
+    showToast('Security audit updated', 'info');
+  });
+
+  // Maintenance & Diagnostics listeners
+  document.getElementById('runDiagnoseBtn')?.addEventListener('click', runSystemDiagnose);
+  document.getElementById('scanCleanerBtn')?.addEventListener('click', scanCleanerTargets);
+  document.getElementById('runCleanerBtn')?.addEventListener('click', runDeepClean);
+  document.getElementById('checkUpdatesBtn')?.addEventListener('click', () => fetchSystemUpdates(true));
+  document.getElementById('runUpgradeBtn')?.addEventListener('click', runSystemUpgrade);
+  document.getElementById('pkgSearchBtn')?.addEventListener('click', searchAptPackages);
+  document.getElementById('pkgSearchInput')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') searchAptPackages();
+  });
 
   // Add cron
   document.getElementById('addCronBtn').addEventListener('click', addCronJob);
 
-  // Save Telegram
+  // Save & Test Telegram + Alert Thresholds
   document.getElementById('saveTelegramBtn').addEventListener('click', saveTelegramSettings);
+  document.getElementById('testTelegramBtn')?.addEventListener('click', testTelegramNotification);
+  document.getElementById('saveAlertsBtn')?.addEventListener('click', saveAlertThresholds);
 
   // Network Interfaces filter listener
   document.getElementById('filterPhysNet')?.addEventListener('change', () => {

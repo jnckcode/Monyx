@@ -24,7 +24,10 @@
 │   ├── serviceManager.js     # Wrapper Systemctl (Start/Stop/Restart)
 │   ├── cronManager.js        # Parser & writer crontab
 │   ├── telegram.js           # Pengirim notifikasi bot Telegram
-│   └── fileManager.js        # Service manajemen file di /mnt/ (keamanan traversal & mock support)
+│   ├── fileManager.js        # Service manajemen file di /mnt/ (keamanan traversal & mock support)
+│   ├── securityAudit.js      # Audit jaringan & keamanan (listening ports, koneksi, SSH, Fail2ban)
+│   ├── dockerManager.js      # Monitor & kontrol container Docker (ps, stats, start/stop/restart, logs)
+│   └── systemMaintenance.js  # Safe deep cleaner, APT updates, package manager, & system diagnose + fix tips
 │
 ├── /routes
 │   ├── authRoutes.js         # Route login & session
@@ -51,9 +54,17 @@
 | GET    | /api/metrics/history| Data historis metrik (Chart.js) |
 
 ### Processes (JWT Required)
-| Method | Path            | Deskripsi                          |
-|--------|-----------------|------------------------------------|
-| GET    | /api/processes  | List proses teratas (CPU/RAM)      |
+| Method | Path                     | Deskripsi                          |
+|--------|--------------------------|------------------------------------|
+| GET    | /api/processes           | List proses teratas (CPU/RAM)      |
+| POST   | /api/processes/:pid/kill | Hentikan proses (SIGTERM/SIGKILL)  |
+
+### Docker (JWT Required)
+| Method | Path                                  | Deskripsi                         |
+|--------|---------------------------------------|-----------------------------------|
+| GET    | /api/docker/containers                | List container & CPU/RAM stats    |
+| POST   | /api/docker/containers/:id/:action    | Start/stop/restart container      |
+| GET    | /api/docker/containers/:id/logs       | Ambil log container               |
 
 ### Services (JWT Required)
 | Method | Path                          | Deskripsi                |
@@ -61,10 +72,29 @@
 | GET    | /api/services                 | List status semua service|
 | POST   | /api/services/:name/:action   | Kontrol service          |
 
+### Security & Network Audit (JWT Required)
+| Method | Path                          | Deskripsi                                        |
+|--------|-------------------------------|--------------------------------------------------|
+| GET    | /api/security/audit           | Listening ports, active connections, SSH, Fail2ban|
+
+### Maintenance & Diagnostics (JWT Required)
+| Method | Path                                   | Deskripsi                                    |
+|--------|----------------------------------------|----------------------------------------------|
+| GET    | /api/maintenance/cleaner/scan          | Scan target safe deep clean (dry-run size)   |
+| POST   | /api/maintenance/cleaner/run           | Jalankan deep clean pada target terpilih     |
+| GET    | /api/maintenance/updates               | Cek daftar update APT & reboot-required      |
+| POST   | /api/maintenance/updates/upgrade       | Jalankan `apt-get upgrade -y`                |
+| GET    | /api/maintenance/packages/search?q=xxx | Cari paket APT & status terpasang            |
+| POST   | /api/maintenance/packages/install      | Install paket APT                            |
+| POST   | /api/maintenance/packages/uninstall    | Uninstall paket (dengan proteksi paket inti) |
+| GET    | /api/maintenance/diagnose              | Audit kesehatan sistem & fix tips            |
+| POST   | /api/maintenance/diagnose/fix          | Jalankan quick fix aman                      |
+
 ### Logs (JWT Required)
 | Method | Path                          | Deskripsi                |
 |--------|-------------------------------|--------------------------|
 | GET    | /api/logs?service=xxx&lines=n | Baca log sistem/service  |
+| GET    | /api/logs/stream?service=xxx  | Live log tail (SSE)      |
 
 ### Cron (JWT Required)
 | Method | Path            | Deskripsi        |
@@ -79,6 +109,9 @@
 |--------|-------------------------|---------------------------------------|
 | GET    | /api/settings/telegram  | Mengambil config Telegram             |
 | PUT    | /api/settings/telegram  | Update config Telegram                |
+| POST   | /api/settings/telegram/test | Kirim notifikasi uji coba Telegram |
+| GET    | /api/settings/alerts    | Ambil threshold alert (RAM/Temp/Disk) |
+| PUT    | /api/settings/alerts    | Update threshold alert                |
 | GET    | /api/modules            | List status modul tambahan (key-value)|
 | PUT    | /api/modules/:key       | Mengaktifkan/menonaktifkan modul      |
 

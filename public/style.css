@@ -283,6 +283,37 @@ a:hover { text-decoration: underline; }
   color: var(--text);
 }
 
+.btn-icon.active {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.4);
+  color: var(--green);
+}
+
+.range-group {
+  display: inline-flex;
+  gap: 2px;
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px;
+}
+
+.range-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+  font-weight: 500;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.range-btn:hover { color: var(--text); }
+.range-btn.active { background: var(--bg-raised); color: var(--text); }
+
 /* Mobile menu toggle */
 .sidebar-toggle {
   display: none;
@@ -562,6 +593,74 @@ a:hover { text-decoration: underline; }
 .panel-body.no-pad { padding: 0; }
 
 /* ==========================================
+   SEGMENT: CPU CORES & I/O SUMMARY (FASE 1)
+   ========================================== */
+
+.io-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-md);
+  margin-bottom: var(--space-xl);
+}
+
+.io-summary-grid .panel {
+  margin-bottom: 0;
+}
+
+.cores-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-sm);
+}
+
+.core-item {
+  background: var(--bg-base);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+}
+
+.core-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.core-name { color: var(--text-secondary); font-weight: 600; }
+.core-mhz  { color: var(--text-muted); font-size: 10px; }
+.core-pct  { color: var(--text); font-weight: 600; }
+
+.tag-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  font-weight: 500;
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+}
+
+.tag-badge.warn {
+  background: rgba(245, 158, 11, 0.12);
+  color: var(--amber);
+}
+
+.tag-badge.danger {
+  background: rgba(239, 68, 68, 0.14);
+  color: var(--red-text);
+}
+
+@media (max-width: 768px) {
+  .io-summary-grid { grid-template-columns: 1fr; }
+}
+
+/* ==========================================
    SEGMENT: PROCESS LIST
    ========================================== */
 
@@ -591,7 +690,7 @@ a:hover { text-decoration: underline; }
   padding: 6px var(--space-lg);
   color: var(--text-secondary);
   font-family: 'JetBrains Mono', monospace;
-  font-size: 11px;
+  font-size: 12px;
   border-bottom: 1px solid rgba(39, 39, 42, 0.5);
 }
 

@@ -95,6 +95,15 @@
         <button class="nav-item" data-tab="services" data-tooltip="Services" aria-label="Services">
           <i data-lucide="server" style="width:18px;height:18px"></i>
         </button>
+        <button class="nav-item" data-tab="docker" data-tooltip="Docker" aria-label="Docker">
+          <i data-lucide="box" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="security" data-tooltip="Security" aria-label="Security">
+          <i data-lucide="shield" style="width:18px;height:18px"></i>
+        </button>
+        <button class="nav-item" data-tab="maintenance" data-tooltip="Maintenance" aria-label="Maintenance">
+          <i data-lucide="wrench" style="width:18px;height:18px"></i>
+        </button>
         <button class="nav-item" data-tab="logs" data-tooltip="Logs" aria-label="Logs">
           <i data-lucide="terminal" style="width:18px;height:18px"></i>
         </button>
@@ -149,6 +158,7 @@
             <span class="label">OS</span>
             <span class="value" id="platformValue">—</span>
           </div>
+          <span class="tag-badge danger" id="oomBadge" style="display:none" title="Kernel OOM Killer detected">OOM Alert</span>
         </div>
 
         <!-- Metric Cards -->
@@ -185,6 +195,7 @@
               <span id="ramValue">—</span><span class="unit">%</span>
             </div>
             <div class="metric-sub" id="ramDetail">— / —</div>
+            <div class="metric-sub" id="ramExtraDetail" style="margin-bottom:0">Swap: —</div>
             <div class="progress-bar">
               <div class="progress-fill safe" id="ramBar" style="width:0%"></div>
             </div>
@@ -204,22 +215,56 @@
 
         </div>
 
-        <!-- Network Summary (inline in overview) -->
-        <div class="panel">
+        <!-- Per-Core CPU & Frequency -->
+        <div class="panel" id="cpuCoresPanel">
           <div class="panel-header">
-            <span class="panel-title">Network I/O</span>
+            <span class="panel-title">CPU Cores &amp; Frequency</span>
             <div style="display:flex;align-items:center;gap:8px">
-              <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--green)" id="netRxSummary">↓ 0 B/s</span>
-              <span style="font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--cyan)" id="netTxSummary">↑ 0 B/s</span>
+              <span class="tag-badge" id="cpuGovernor">—</span>
+              <span class="tag-badge danger" id="cpuThrottleBadge" style="display:none">Throttled</span>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="cores-grid" id="cpuCoresGrid">
+              <span style="font-size:12px;color:var(--text-muted)">Waiting for core telemetry...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Network & Disk I/O Summary -->
+        <div class="io-summary-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Network I/O</span>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="netRxSummary">↓ 0 B/s</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--cyan)" id="netTxSummary">↑ 0 B/s</span>
+              </div>
+            </div>
+          </div>
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Disk I/O</span>
+              <div style="display:flex;align-items:center;gap:10px">
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--green)" id="diskReadSummary">R 0 B/s</span>
+                <span style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--amber)" id="diskWriteSummary">W 0 B/s</span>
+              </div>
             </div>
           </div>
         </div>
 
         <!-- Process List -->
         <div class="panel" id="processPanel">
-          <div class="panel-header">
+          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
             <span class="panel-title">Top Processes</span>
-            <span style="font-size:11px;color:var(--text-muted)" id="processCount">—</span>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <input type="text" id="processSearch" placeholder="Filter process..." style="padding:4px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:140px;outline:none">
+              <div class="range-group" id="processSortGroup">
+                <button class="range-btn active" data-sort="cpu">CPU</button>
+                <button class="range-btn" data-sort="mem">MEM</button>
+              </div>
+              <span style="font-size:12px;color:var(--text-muted)" id="processCount">—</span>
+            </div>
           </div>
           <div class="panel-body no-pad">
             <table class="process-table" id="processTable">
@@ -227,12 +272,13 @@
                 <tr>
                   <th style="width:60px">PID</th>
                   <th>Name</th>
-                  <th class="right" style="width:70px">CPU</th>
-                  <th class="right" style="width:70px">MEM</th>
+                  <th class="right" style="width:65px">CPU</th>
+                  <th class="right" style="width:65px">MEM</th>
+                  <th class="right" style="width:70px">Action</th>
                 </tr>
               </thead>
               <tbody id="processTableBody">
-                <tr><td colspan="4" class="empty-state">Waiting for data...</td></tr>
+                <tr><td colspan="5" class="empty-state">Waiting for data...</td></tr>
               </tbody>
             </table>
           </div>
@@ -242,6 +288,13 @@
         <div class="panel">
           <div class="panel-header">
             <span class="panel-title">Metrics History</span>
+            <div class="range-group" id="chartRangeGroup">
+              <button class="range-btn active" data-range="live">Live</button>
+              <button class="range-btn" data-range="1h">1H</button>
+              <button class="range-btn" data-range="6h">6H</button>
+              <button class="range-btn" data-range="24h">24H</button>
+              <button class="range-btn" data-range="7d">7D</button>
+            </div>
           </div>
           <div class="chart-wrapper">
             <canvas id="metricsChart"></canvas>
@@ -291,6 +344,216 @@
       </div>
 
       <!-- ==========================================
+           TAB: DOCKER
+           ========================================== -->
+      <div id="tab-docker" class="tab-panel">
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Docker Containers</span>
+            <button class="btn-icon" id="refreshDockerBtn">
+              <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Refresh
+            </button>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="service-list" id="dockerList">
+              <div class="empty-state">Open Docker tab to load containers...</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==========================================
+           TAB: SECURITY & NETWORK AUDIT
+           ========================================== -->
+      <div id="tab-security" class="tab-panel">
+        <div class="status-header" style="justify-content:space-between">
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+            <span class="panel-title">Security &amp; Network Audit</span>
+            <span class="tag-badge" id="fail2banBadge">Fail2ban: —</span>
+            <span class="tag-badge" id="sshFailedBadge">SSH Failed: —</span>
+          </div>
+          <button class="btn-icon" id="refreshSecurityBtn">
+            <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Scan Now
+          </button>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Listening Ports</span>
+            <span style="font-size:12px;color:var(--text-muted)" id="portsCount">—</span>
+          </div>
+          <div class="panel-body no-pad">
+            <table class="process-table">
+              <thead>
+                <tr>
+                  <th>Proto</th>
+                  <th>Address</th>
+                  <th>Port</th>
+                  <th>Process</th>
+                  <th class="right">Exposure</th>
+                </tr>
+              </thead>
+              <tbody id="portsTableBody">
+                <tr><td colspan="5" class="empty-state">Open Security tab to scan ports...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">Active Connections</span>
+            <span style="font-size:12px;color:var(--text-muted)" id="connsCount">—</span>
+          </div>
+          <div class="panel-body no-pad">
+            <table class="process-table">
+              <thead>
+                <tr>
+                  <th style="width:70px">Proto</th>
+                  <th>Local</th>
+                  <th>Remote</th>
+                </tr>
+              </thead>
+              <tbody id="connsTableBody">
+                <tr><td colspan="3" class="empty-state">Waiting for scan...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="io-summary-grid">
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Recent SSH Logins</span>
+            </div>
+            <div class="panel-body no-pad">
+              <table class="process-table">
+                <thead>
+                  <tr>
+                    <th>User</th>
+                    <th>IP</th>
+                    <th>When</th>
+                  </tr>
+                </thead>
+                <tbody id="sshLoginsBody">
+                  <tr><td colspan="3" class="empty-state">No login records.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header">
+              <span class="panel-title">Recent Failed SSH Attempts</span>
+            </div>
+            <div class="panel-body no-pad">
+              <table class="process-table">
+                <thead>
+                  <tr>
+                    <th>IP</th>
+                    <th>Target User</th>
+                  </tr>
+                </thead>
+                <tbody id="sshFailedBody">
+                  <tr><td colspan="2" class="empty-state">No failed attempts.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==========================================
+           TAB: MAINTENANCE & DIAGNOSTICS
+           ========================================== -->
+      <div id="tab-maintenance" class="tab-panel">
+
+        <!-- System Diagnose & Fix Tips -->
+        <div class="panel">
+          <div class="panel-header">
+            <span class="panel-title">System Diagnose &amp; Fix Tips</span>
+            <button class="btn-icon" id="runDiagnoseBtn">
+              <i data-lucide="activity" style="width:13px;height:13px"></i> Run Diagnose
+            </button>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="service-list" id="diagnoseList">
+              <div class="empty-state">Click Run Diagnose to inspect system health...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Safe Deep Storage Cleaner -->
+        <div class="panel">
+          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+            <div>
+              <span class="panel-title">Safe Deep Storage Cleaner</span>
+              <span style="font-size:12px;color:var(--text-muted);margin-left:8px" id="cleanerTotalSize">—</span>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn-icon" id="scanCleanerBtn">
+                <i data-lucide="search" style="width:13px;height:13px"></i> Scan
+              </button>
+              <button class="btn-sm start" id="runCleanerBtn" style="padding:6px 12px">Clean Selected</button>
+            </div>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="service-list" id="cleanerList">
+              <div class="empty-state">Click Scan to calculate safe reclaimable space...</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- System Updates -->
+        <div class="panel">
+          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px">
+              <span class="panel-title">System Updates (APT)</span>
+              <span class="tag-badge warn" id="rebootRequiredBadge" style="display:none">Reboot Required</span>
+            </div>
+            <div style="display:flex;gap:8px">
+              <button class="btn-icon" id="checkUpdatesBtn">
+                <i data-lucide="refresh-cw" style="width:13px;height:13px"></i> Check Updates
+              </button>
+              <button class="btn-sm restart" id="runUpgradeBtn" style="padding:6px 12px">Upgrade All</button>
+            </div>
+          </div>
+          <div class="panel-body no-pad">
+            <table class="process-table">
+              <thead>
+                <tr>
+                  <th>Package</th>
+                  <th>Current</th>
+                  <th>Available</th>
+                  <th class="right">Type</th>
+                </tr>
+              </thead>
+              <tbody id="updatesTableBody">
+                <tr><td colspan="4" class="empty-state">Click Check Updates to scan APT...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Program Manager (Install / Uninstall) -->
+        <div class="panel">
+          <div class="panel-header" style="gap:8px;flex-wrap:wrap">
+            <span class="panel-title">Program Manager (APT)</span>
+            <div style="display:flex;gap:6px">
+              <input type="text" id="pkgSearchInput" placeholder="Search package (e.g. htop)" style="padding:5px 8px;background:var(--bg-base);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-size:12px;width:190px;outline:none">
+              <button class="btn-icon" id="pkgSearchBtn">Search</button>
+            </div>
+          </div>
+          <div class="panel-body no-pad">
+            <div class="service-list" id="pkgSearchResults">
+              <div class="empty-state">Search APT packages to install or safely uninstall.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+
+      <!-- ==========================================
            TAB: LOGS
            ========================================== -->
       <div id="tab-logs" class="tab-panel">
@@ -303,6 +566,9 @@
             <input type="text" id="logSearch" class="log-search" placeholder="Filter logs...">
             <button class="btn-icon" id="fetchLogsBtn">
               <i data-lucide="download" style="width:13px;height:13px"></i> Fetch
+            </button>
+            <button class="btn-icon" id="toggleLiveLogsBtn" title="Stream live logs">
+              <i data-lucide="radio" style="width:13px;height:13px"></i> Live Tail
             </button>
           </div>
           <div class="log-output" id="logOutput">
@@ -351,8 +617,35 @@
               <label for="telegramToken">Bot Token</label>
               <input type="text" id="telegramToken" placeholder="e.g. 123456:ABC-DEF...">
             </div>
-            <button class="btn-save" id="saveTelegramBtn">Save Configuration</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn-save" id="saveTelegramBtn">Save Configuration</button>
+              <button class="btn-icon" id="testTelegramBtn" type="button">
+                <i data-lucide="bell" style="width:13px;height:13px"></i> Send Test
+              </button>
+            </div>
           </div>
+        </div>
+
+        <div class="settings-card">
+          <h2>
+            <i data-lucide="sliders" style="width:16px;height:16px"></i>
+            Alert Thresholds
+          </h2>
+          <div class="settings-form" style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px">
+            <div class="form-group">
+              <label for="alertRam">RAM (%)</label>
+              <input type="number" id="alertRam" min="50" max="99" value="90">
+            </div>
+            <div class="form-group">
+              <label for="alertTemp">CPU Temp (°C)</label>
+              <input type="number" id="alertTemp" min="45" max="105" value="80">
+            </div>
+            <div class="form-group">
+              <label for="alertDisk">Disk (%)</label>
+              <input type="number" id="alertDisk" min="50" max="99" value="90">
+            </div>
+          </div>
+          <button class="btn-save" id="saveAlertsBtn">Save Thresholds</button>
         </div>
 
         <div class="settings-card danger">

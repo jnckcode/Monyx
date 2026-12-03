@@ -80,13 +80,16 @@ app.listen(PORT, () => {
   setInterval(() => {
     try {
       const metrics = sysInfo.getAllMetrics();
-      const iface = metrics.network.interfaces[0] || { rx_bytes_sec: 0, tx_bytes_sec: 0 };
+      const iface = metrics.network.interfaces.find(i => i.status === 'up' && i.type !== 'docker' && i.type !== 'veth')
+        || metrics.network.interfaces[0]
+        || { rx_bytes_sec: 0, tx_bytes_sec: 0 };
+      const diskPct = metrics.disk.root?.percent ?? metrics.disk.percent ?? 0;
       db.prepare(
         'INSERT INTO metrics_history (cpu_temp, ram_percent, disk_percent, net_rx, net_tx) VALUES (?, ?, ?, ?, ?)'
       ).run(
         metrics.cpu.temp,
         metrics.memory.percent,
-        metrics.disk.percent,
+        diskPct,
         iface.rx_bytes_sec,
         iface.tx_bytes_sec
       );

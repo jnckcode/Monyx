@@ -1,11 +1,11 @@
 /**
  * @file: sysInfo.js
- * @description: Pembaca metrik sistem Armbian — CPU temp/usage, RAM, Disk (semua partisi + USB),
- *               Network (semua interface + IP), Uptime, Load, dan info OS detail.
- *               Dioptimalkan untuk pembacaan langsung dari /proc & /sys tanpa dependensi eksternal.
+ * @description: Pembaca metrik sistem Armbian — CPU temp/usage (per-core, governor, throttling),
+ *               RAM (buffers, cached, swap, OOM watch), Disk (partisi, USB, I/O rate),
+ *               Network (interface + IP), Uptime, Load, dan info OS detail.
  * @dependencies: fs, child_process, os
  * @state: Stable
- * @last_updated: 2026-07-06 v0.2.0
+ * @last_updated: 2026-12-04 v1.1.0
  */
 
 const fs = require('fs');
@@ -87,9 +87,12 @@ function getCpuUsage() {
     const cpus = os.cpus();
     return {
       totalPercent: 35.0 + Math.random() * 15,
-      cores: cpus.map((c, i) => ({ core: i, percent: 20 + Math.random() * 30, mhz: c.speed })),
+      cores: cpus.map((c, i) => ({ core: i, percent: parseFloat((20 + Math.random() * 30).toFixed(1)), mhz: c.speed })),
       model: cpus[0]?.model || 'Unknown',
       count: cpus.length,
+      governor: 'schedutil',
+      maxMhz: cpus[0]?.speed || 0,
+      throttled: false,
       source: 'mock'
     };
   }
@@ -147,15 +150,44 @@ function getCpuUsage() {
       if (modelMatch) model = modelMatch[1].trim();
     } catch (_) {}
 
+    // CPU governor & max frequency
+    let governor = 'unknown';
+    let maxMhz = 0;
+    try {
+      governor = fs.readFileSync('/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor', 'utf8').trim();
+    } catch (_) {}
+    try {
+      maxMhz = Math.round(parseInt(fs.readFileSync('/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq', 'utf8').trim()) / 1000);
+    } catch (_) {}
+
+    // Detect thermal/power throttling
+    let throttled = false;
+    try {
+      const coolingBase = '/sys/class/thermal';
+      if (fs.existsSync(coolingBase)) {
+        const cDevs = fs.readdirSync(coolingBase).filter(e => e.startsWith('cooling_device'));
+        for (const dev of cDevs) {
+          const type = fs.readFileSync(`${coolingBase}/${dev}/type`, 'utf8').trim();
+          if (type.includes('cpufreq') || type.includes('cpu')) {
+            const curState = parseInt(fs.readFileSync(`${coolingBase}/${dev}/cur_state`, 'utf8').trim()) || 0;
+            if (curState > 0) throttled = true;
+          }
+        }
+      }
+    } catch (_) {}
+
     return {
       totalPercent,
       cores,
       model,
       count: cores.length || os.cpus().length,
+      governor,
+      maxMhz,
+      throttled,
       source: '/proc/stat'
     };
   } catch (_) {
-    return { totalPercent: 0, cores: [], model: 'Unknown', count: os.cpus().length, source: 'error' };
+    return { totalPercent: 0, cores: [], model: 'Unknown', count: os.cpus().length, governor: 'unknown', maxMhz: 0, throttled: false, source: 'error' };
   }
 }
 
@@ -173,8 +205,10 @@ function getMemoryUsage() {
     const free = os.freemem();
     const used = total - free;
     return {
-      total, used, free,
-      buffers: 0, cached: 0,
+      total, used, free, available: free,
+      buffers: Math.round(total * 0.04),
+      cached: Math.round(total * 0.18),
+      swap: { total: 1024 * 1024 * 1024, used: 128 * 1024 * 1024, free: 896 * 1024 * 1024, percent: 12.5 },
       percent: parseFloat(((used / total) * 100).toFixed(1)),
       source: 'os-module'
     };
@@ -196,9 +230,12 @@ function getMemoryUsage() {
     const swapFree = getValue('SwapFree');
     const used = total - available;
 
+    const swapUsed = swapTotal - swapFree;
+    const swapPercent = swapTotal > 0 ? parseFloat(((swapUsed / swapTotal) * 100).toFixed(1)) : 0;
+
     return {
       total, used, free, available, buffers, cached,
-      swap: { total: swapTotal, free: swapFree, used: swapTotal - swapFree },
+      swap: { total: swapTotal, free: swapFree, used: swapUsed, percent: swapPercent },
       percent: parseFloat(((used / total) * 100).toFixed(1)),
       source: '/proc/meminfo'
     };
@@ -207,12 +244,45 @@ function getMemoryUsage() {
     const free = os.freemem();
     const used = total - free;
     return {
-      total, used, free,
+      total, used, free, available: free,
       buffers: 0, cached: 0,
+      swap: { total: 0, free: 0, used: 0, percent: 0 },
       percent: parseFloat(((used / total) * 100).toFixed(1)),
       source: 'os-module-fallback'
     };
   }
+}
+
+/* ==========================================
+   SEGMENT: OOM KILLER WATCH
+   ========================================== */
+
+let cachedOomCheck = { time: 0, events: [] };
+
+/**
+ * Cek apakah kernel baru-baru ini menjalankan OOM Killer (cache 60 detik).
+ */
+function getOomEvents() {
+  if (!IS_LINUX) return [];
+
+  const now = Date.now();
+  if (now - cachedOomCheck.time < 60000) {
+    return cachedOomCheck.events;
+  }
+
+  let events = [];
+  try {
+    const out = execSync(
+      'journalctl -k -n 100 --no-pager 2>/dev/null | grep -iE "killed process|out of memory" | tail -n 5',
+      { encoding: 'utf8', timeout: 2500 }
+    ).trim();
+    if (out) {
+      events = out.split('\n').map(l => l.trim()).filter(Boolean);
+    }
+  } catch (_) {}
+
+  cachedOomCheck = { time: now, events };
+  return events;
 }
 
 /* ==========================================
@@ -500,6 +570,79 @@ function getTopProcesses(sortBy = 'cpu', limit = 10) {
   }
 }
 
+/**
+ * Hentikan proses berdasarkan PID (melindungi PID 1 dan proses Monyx sendiri).
+ */
+function killProcess(pid, signal = 'SIGTERM') {
+  const numPid = parseInt(pid, 10);
+  if (!Number.isInteger(numPid) || numPid <= 1) {
+    throw new Error('Invalid or protected PID.');
+  }
+  if (numPid === process.pid) {
+    throw new Error('Cannot terminate Monyx server process itself.');
+  }
+  const safeSignal = signal === 'SIGKILL' ? 'SIGKILL' : 'SIGTERM';
+
+  if (!IS_LINUX) {
+    return { success: true, pid: numPid, signal: safeSignal, mock: true };
+  }
+
+  process.kill(numPid, safeSignal);
+  return { success: true, pid: numPid, signal: safeSignal };
+}
+
+/* ==========================================
+   SEGMENT: DISK I/O (/proc/diskstats)
+   ========================================== */
+
+let prevDiskStats = null;
+let prevDiskTime = null;
+
+/**
+ * Hitung kecepatan baca/tulis disk real-time dari /proc/diskstats.
+ */
+function getDiskIO() {
+  if (!IS_LINUX) {
+    return {
+      read_bytes_sec: 512 * 1024 + Math.floor(Math.random() * 256 * 1024),
+      write_bytes_sec: 128 * 1024 + Math.floor(Math.random() * 128 * 1024),
+      source: 'mock'
+    };
+  }
+
+  try {
+    const raw = fs.readFileSync('/proc/diskstats', 'utf8');
+    const now = Date.now();
+    let totalReadSectors = 0;
+    let totalWriteSectors = 0;
+
+    for (const line of raw.split('\n')) {
+      const parts = line.trim().split(/\s+/);
+      if (parts.length < 14) continue;
+      const dev = parts[2];
+      // Filter hanya physical whole disks (sda, nvme0n1, mmcblk0, vda), skip partisi (sda1, mmcblk0p1)
+      if (!/^(sd[a-z]+|vd[a-z]+|nvme\d+n\d+|mmcblk\d+)$/.test(dev)) continue;
+      totalReadSectors += parseInt(parts[5]) || 0;
+      totalWriteSectors += parseInt(parts[9]) || 0;
+    }
+
+    let read_bytes_sec = 0;
+    let write_bytes_sec = 0;
+    if (prevDiskStats && prevDiskTime) {
+      const elapsed = Math.max((now - prevDiskTime) / 1000, 0.1);
+      read_bytes_sec = Math.max(0, Math.round(((totalReadSectors - prevDiskStats.read) * 512) / elapsed));
+      write_bytes_sec = Math.max(0, Math.round(((totalWriteSectors - prevDiskStats.write) * 512) / elapsed));
+    }
+
+    prevDiskStats = { read: totalReadSectors, write: totalWriteSectors };
+    prevDiskTime = now;
+
+    return { read_bytes_sec, write_bytes_sec, source: '/proc/diskstats' };
+  } catch (_) {
+    return { read_bytes_sec: 0, write_bytes_sec: 0, source: 'error' };
+  }
+}
+
 /* ==========================================
    SEGMENT: AGGREGATED METRICS
    ========================================== */
@@ -513,7 +656,9 @@ function getAllMetrics() {
     cpu: getCpuTemp(),
     cpuUsage: getCpuUsage(),
     memory: getMemoryUsage(),
+    oomEvents: getOomEvents(),
     disk: getDiskUsage(),
+    diskIO: getDiskIO(),
     network: getNetworkStats(),
     system: getSystemInfo()
   };
@@ -527,9 +672,12 @@ module.exports = {
   getCpuTemp,
   getCpuUsage,
   getMemoryUsage,
+  getOomEvents,
   getDiskUsage,
+  getDiskIO,
   getNetworkStats,
   getSystemInfo,
   getTopProcesses,
+  killProcess,
   getAllMetrics
 };

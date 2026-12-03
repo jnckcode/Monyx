@@ -164,6 +164,26 @@ const ALERT_COOLDOWN = 3600000; // 1 Jam cooldown untuk RAM & Temp
 const DISK_COOLDOWN = 21600000;  // 6 Jam cooldown untuk Disk
 
 /**
+ * Ambil threshold alert dari app_settings (dengan default aman).
+ */
+function getAlertThresholds() {
+  const defaults = { ram: 90, temp: 80, disk: 90 };
+  try {
+    const rows = db.prepare(
+      "SELECT key, value FROM app_settings WHERE key IN ('alert_ram_threshold', 'alert_temp_threshold', 'alert_disk_threshold')"
+    ).all();
+    for (const r of rows) {
+      const val = parseFloat(r.value);
+      if (isNaN(val)) continue;
+      if (r.key === 'alert_ram_threshold') defaults.ram = val;
+      if (r.key === 'alert_temp_threshold') defaults.temp = val;
+      if (r.key === 'alert_disk_threshold') defaults.disk = val;
+    }
+  } catch (_) {}
+  return defaults;
+}
+
+/**
  * Jalankan monitoring berkala setiap `intervalMs` milidetik.
  * Cek RAM, CPU Temp, Disk, dan status service whitelist.
  */
@@ -174,16 +194,17 @@ function startMonitoring(sysInfo, serviceManager, intervalMs = 300000) {
   monitorInterval = setInterval(async () => {
     try {
       const now = Date.now();
+      const thresholds = getAlertThresholds();
 
       // 1. Cek RAM
       const mem = sysInfo.getMemoryUsage();
-      if (mem.percent > 90) {
+      if (mem.percent > thresholds.ram) {
         if (!activeAlerts.ram || (now - lastAlertTimes.ram > ALERT_COOLDOWN)) {
           sendNotification(alertHighRAM(mem.percent));
           activeAlerts.ram = true;
           lastAlertTimes.ram = now;
         }
-      } else if (mem.percent < 85 && activeAlerts.ram) {
+      } else if (mem.percent < (thresholds.ram - 5) && activeAlerts.ram) {
         sendNotification(alertRamResolved(mem.percent));
         activeAlerts.ram = false;
         lastAlertTimes.ram = 0;
@@ -191,13 +212,13 @@ function startMonitoring(sysInfo, serviceManager, intervalMs = 300000) {
 
       // 2. Cek CPU Temperature
       const cpu = sysInfo.getCpuTemp();
-      if (cpu.temp > 80) {
+      if (cpu.temp > thresholds.temp) {
         if (!activeAlerts.temp || (now - lastAlertTimes.temp > ALERT_COOLDOWN)) {
           sendNotification(alertHighTemp(cpu.temp));
           activeAlerts.temp = true;
           lastAlertTimes.temp = now;
         }
-      } else if (cpu.temp < 75 && activeAlerts.temp) {
+      } else if (cpu.temp < (thresholds.temp - 5) && activeAlerts.temp) {
         sendNotification(alertTempResolved(cpu.temp));
         activeAlerts.temp = false;
         lastAlertTimes.temp = 0;
@@ -205,10 +226,11 @@ function startMonitoring(sysInfo, serviceManager, intervalMs = 300000) {
 
       // 3. Cek Disk Storage utama & partisi
       const disk = sysInfo.getDiskUsage();
-      if (disk.percent > 90) {
+      const rootPct = disk.root?.percent ?? disk.percent ?? 0;
+      if (rootPct > thresholds.disk) {
         const lastDiskAlert = lastAlertTimes.disk['root'] || 0;
         if (now - lastDiskAlert > DISK_COOLDOWN) {
-          sendNotification(alertHighDisk(disk.percent, '/'));
+          sendNotification(alertHighDisk(rootPct, '/'));
           lastAlertTimes.disk['root'] = now;
         }
       }
@@ -216,7 +238,7 @@ function startMonitoring(sysInfo, serviceManager, intervalMs = 300000) {
       // Partisi tambahan
       if (disk.partitions && disk.partitions.length > 0) {
         for (const part of disk.partitions) {
-          if (part.percent > 90) {
+          if (part.percent > thresholds.disk) {
             const lastPartAlert = lastAlertTimes.disk[part.mountpoint] || 0;
             if (now - lastPartAlert > DISK_COOLDOWN) {
               sendNotification(alertHighDisk(part.percent, part.mountpoint));
